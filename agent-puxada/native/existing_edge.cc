@@ -2392,22 +2392,22 @@ static napi_value Act(napi_env env, napi_callback_info info) {
         } else if (stage == L"filters03023601") {
           result=FillOCP(target.hwnd,values)?L"ok":L"03023601-filter-controls-not-found:"+OCP_FILTER_ISSUE;
         } else if (stage == L"filters021101") {
-          // Focusing an Edge window can activate a different tab/window than
-          // the one that exposed the first accessibility snapshot. Resolve
-          // the foreground report again after focus and use the refreshed HWND.
-          HWND refreshed = WaitFor021101Window(3);
-          if (refreshed && refreshed != target.hwnd) {
+          // Re-resolve the report after focus and allow the IE-mode document
+          // time to settle. Never fall back to the pre-focus HWND: Edge can
+          // switch tabs while the page is navigating, leaving that handle
+          // alive but with an empty accessibility tree.
+          HWND refreshed = WaitFor021101Window(40);
+          if (!refreshed) {
+            result = L"JANELA_021101_NAO_ENCONTRADA:surface-not-ready-after-focus";
+          } else {
             target.hwnd = refreshed;
-            RECT refreshedRect = {};
-            if (!GetWindowRect(target.hwnd, &refreshedRect) || !FocusWindow(target.hwnd)) {
-              result = L"window-not-foreground";
+            HWND confirmed = WaitFor021101Window(10);
+            if (!confirmed || confirmed != target.hwnd) {
+              result = L"JANELA_021101_NAO_ENCONTRADA:surface-changed-after-focus";
             } else {
               result = Fill021101(target.hwnd, values) ? L"ok" :
                   L"021101-filter-controls-not-found:" + COUNT021101_ISSUE;
             }
-          } else {
-            result = Fill021101(target.hwnd, values) ? L"ok" :
-                L"021101-filter-controls-not-found:" + COUNT021101_ISSUE;
           }
         } else if(stage==L"generate030519"){
           result=GenerateABCSales(target.hwnd)?L"ok":L"030519-generate-button-not-found";
