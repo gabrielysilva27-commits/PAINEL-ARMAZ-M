@@ -511,6 +511,10 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
       name.find(L"02.11.01") != std::wstring::npos;
   const bool titleLooksPromax=name.find(L"promaxweb")!=std::wstring::npos;
   const bool foreground = HasForeground(hwnd);
+  // The report must belong to the window that is actually in front. A
+  // background Edge window can expose stale hidden-tab controls which vanish
+  // as soon as FocusWindow activates that window.
+  if (!foreground) return TRUE;
 
   // An Edge title or tab can change before the IE-mode document and its
   // controls are ready. Treat the title as a search hint only; the target
@@ -534,11 +538,13 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   return TRUE;
 }
 static HWND WaitFor021101Window(int attempts) {
+  HWND previous=nullptr;
   for (int i=0; i<attempts; ++i) {
     HWND report=nullptr;
     EnumWindows(Find021101Window,reinterpret_cast<LPARAM>(&report));
-    if(report) return report;
-    if(i+1<attempts) Sleep(200);
+    if(report && report==previous) return report;
+    previous=report;
+    if(i+1<attempts) Sleep(250);
   }
   return nullptr;
 }
@@ -2356,7 +2362,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             if (!FocusWindow(candidate)) continue;
             if (!OpenShortcut(candidate, reportCode)) continue;
             result = L"shortcut-no-report-window";
-            const int waitAttempts = stage == L"shortcut021101" ? 150 : 30;
+            const int waitAttempts = stage == L"shortcut021101" ? 45 : 30;
             for (int i = 0; i < waitAttempts; ++i) {
               Sleep(200);
               if(stage==L"shortcut030519"){
@@ -2369,8 +2375,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
                 EnumWindows(Find031120Window, reinterpret_cast<LPARAM>(&report031120));
                 if (report031120) { result = L"ok"; break; }
               } else if (stage == L"shortcut021101") {
-                HWND report = nullptr;
-                EnumWindows(Find021101Window, reinterpret_cast<LPARAM>(&report));
+                HWND report = WaitFor021101Window(2);
                 if (report) { result = L"ok"; break; }
               } else {
                 TargetWindow report = { nullptr, false, -1, {} };
@@ -2387,7 +2392,23 @@ static napi_value Act(napi_env env, napi_callback_info info) {
         } else if (stage == L"filters03023601") {
           result=FillOCP(target.hwnd,values)?L"ok":L"03023601-filter-controls-not-found:"+OCP_FILTER_ISSUE;
         } else if (stage == L"filters021101") {
-          result = Fill021101(target.hwnd, values) ? L"ok" : L"021101-filter-controls-not-found:" + COUNT021101_ISSUE;
+          // Focusing an Edge window can activate a different tab/window than
+          // the one that exposed the first accessibility snapshot. Resolve
+          // the foreground report again after focus and use the refreshed HWND.
+          HWND refreshed = WaitFor021101Window(3);
+          if (refreshed && refreshed != target.hwnd) {
+            target.hwnd = refreshed;
+            RECT refreshedRect = {};
+            if (!GetWindowRect(target.hwnd, &refreshedRect) || !FocusWindow(target.hwnd)) {
+              result = L"window-not-foreground";
+            } else {
+              result = Fill021101(target.hwnd, values) ? L"ok" :
+                  L"021101-filter-controls-not-found:" + COUNT021101_ISSUE;
+            }
+          } else {
+            result = Fill021101(target.hwnd, values) ? L"ok" :
+                L"021101-filter-controls-not-found:" + COUNT021101_ISSUE;
+          }
         } else if(stage==L"generate030519"){
           result=GenerateABCSales(target.hwnd)?L"ok":L"030519-generate-button-not-found";
         } else if(stage==L"filters030519"){
