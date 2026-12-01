@@ -43,7 +43,7 @@ function inventoryCountErrorCode(message) {
     const format=downloadTimeout[1].toUpperCase();
     const status=downloadTimeout[2].normalize("NFD").replace(/[\u0300-\u036f]/g,"")
       .toUpperCase().replace(/[^A-Z0-9]+/g,"_").replace(/^_+|_+$/g,"").slice(0,16)||"UNKNOWN";
-    const hotkey=downloadTimeout[3].toUpperCase().replace(/[^A-Z0-9]+/g,"_").replace(/^_+|_+$/g,"").slice(0,14)||"NONE";
+    const hotkey=downloadTimeout[3].toUpperCase().replace(/[^A-Z0-9]+/g,"_").replace(/^_+|_+$/g,"").slice(0,16)||"NONE";
     return "DOWNLOAD_"+format+"_TIMEOUT_"+status+"_"+hotkey+"_N"+downloadTimeout[4]+"_P"+downloadTimeout[5];
   }
   if (/CSV_DOWNLOAD_TIMEOUT/i.test(raw)) return "DOWNLOAD_CSV_TIMEOUT";
