@@ -75,7 +75,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.166
+Versão do agente: 3.2.206
 
 ## Atualização automática
 
@@ -107,3 +107,8 @@ A rotina reconhece o formulário da conciliação tanto pelo título do relatór
 ## Disparo administrativo de execução única
 
 A administração pode solicitar uma única execução imediata da 02.11.01 no PC ADM. O comando é consumido pelo agente no heartbeat seguinte; ele ignora somente a espera de inatividade de 30 segundos e exige que a sessão Windows esteja desbloqueada. Um par CSV/PDF válido já existente para o dia não é sobrescrito. O resultado (salvo, já existente ou erro) permanece na telemetria até a próxima tentativa.
+
+
+## Ajustes de diagnóstico 3.2.206
+
+Quando a tela 02.11.01 é localizada mas o filtro de Área não pode ser associado com segurança, o agente mantém o formulário aberto para diagnóstico. A telemetria registra apenas o tipo dos controles e as coordenadas relativas dos rótulos de Armazém, Depósito, Área, Rua e Endereço; valores digitados e texto arbitrário da página não são transmitidos.
