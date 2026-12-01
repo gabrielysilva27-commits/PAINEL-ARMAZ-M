@@ -116,21 +116,29 @@ jobs:
             if (-not (Test-Path $p)) { throw "Arquivo ausente: $p" }
           }
 
-      - name: Validate JavaScript syntax
+      - name: Validate JavaScript syntax and tests
         shell: pwsh
         run: |
-          node --check agent-puxada/agent.js
-          node --check agent-puxada/update-runner.js
-          node --check agent-puxada/lib/update.js
-          node --check agent-puxada/lib/promax.js
-          node --check agent-puxada/lib/csv020501.js
-          node --check agent-puxada/lib/csv020502.js
-          node --check agent-puxada/lib/inventory-counts.js
-          node --check agent-puxada/lib/oor-sync.js
-          node agent-puxada/test/inventory-counts.test.js
-          node agent-puxada/test/session.test.js
-          node agent-puxada/test/oor020502.test.js
-          node agent-puxada/test/oor-sync.test.js
+          $ErrorActionPreference = 'Stop'
+          function Invoke-Node {
+            param([Parameter(Mandatory = $true)][string[]]$NodeArgs)
+            & node @NodeArgs
+            if ($LASTEXITCODE -ne 0) {
+              throw "Node falhou ($LASTEXITCODE): node $($NodeArgs -join ' ')"
+            }
+          }
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/agent.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/update-runner.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/update.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/promax.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/csv020501.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/csv020502.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/inventory-counts.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/oor-sync.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/inventory-counts.test.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/session.test.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/oor020502.test.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/oor-sync.test.js')
 
       - name: Create ZIPs
         shell: pwsh

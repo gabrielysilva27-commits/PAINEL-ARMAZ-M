@@ -1200,6 +1200,139 @@ static std::wstring Normalize021101(const std::wstring& value) {
   }
   return out;
 }
+static std::wstring Normalize021101DomLabel(const std::wstring& value) {
+  const std::wstring normalized=Normalize021101(value);
+  std::wstring out;
+  for (wchar_t c : normalized) if (iswalnum(c)) out.push_back(c);
+  return out;
+}
+static bool Is021101DomLabel(const std::wstring& value) {
+  if (value.empty() || value.size()>28) return false;
+  static const wchar_t* keys[] = {
+    L"armazem",L"deposito",L"area",L"rua",L"endereco",L"posicao",
+    L"setor",L"local",L"zona",L"regiao",L"corredor",
+    L"prateleira",L"estante",L"contagem"
+  };
+  for (const wchar_t* key : keys) {
+    const std::wstring base(key);
+    if (value==base || value==base+L"inicial" || value==base+L"final" ||
+        value==base+L"de" || value==base+L"ate") return true;
+  }
+  return false;
+}
+struct HtmlLabelScanContext {
+  RECT boundary;
+  std::vector<VisibleControl>* controls;
+};
+static BOOL CALLBACK Append021101HtmlLabels(HWND child, LPARAM raw) {
+  if (ClassName(child)!=L"Internet Explorer_Server") return TRUE;
+  HtmlLabelScanContext* context=reinterpret_cast<HtmlLabelScanContext*>(raw);
+  IHTMLDocument2* document=GetHtmlDocumentFromWindow(child);
+  if (!document) return TRUE;
+  if (!IsPromax(document)) {
+    document->Release();
+    return TRUE;
+  }
+
+  IHTMLElementCollection* elements=nullptr;
+  if (SUCCEEDED(document->get_all(&elements)) && elements) {
+    long count=0;
+    if (SUCCEEDED(elements->get_length(&count))) {
+      if (count>5000) count=5000;
+      for (long i=0;i<count;++i) {
+        VARIANT itemName, itemIndex;
+        VariantInit(&itemName);
+        VariantInit(&itemIndex);
+        itemName.vt=VT_I4;
+        itemName.lVal=i;
+        IDispatch* dispatch=nullptr;
+        const HRESULT itemResult=elements->item(itemName,itemIndex,&dispatch);
+        VariantClear(&itemName);
+        VariantClear(&itemIndex);
+        if (FAILED(itemResult) || !dispatch) continue;
+
+        IHTMLElement* element=nullptr;
+        if (SUCCEEDED(dispatch->QueryInterface(IID_IHTMLElement,
+            reinterpret_cast<void**>(&element))) && element) {
+          BSTR rawTag=nullptr;
+          BSTR rawText=nullptr;
+          std::wstring tag,text;
+          if (SUCCEEDED(element->get_tagName(&rawTag)) && rawTag)
+            tag.assign(rawTag,SysStringLen(rawTag));
+          if (rawTag) SysFreeString(rawTag);
+          std::transform(tag.begin(),tag.end(),tag.begin(),towupper);
+
+          // Never use form-control values as labels. This pass reads only
+          // short static text from the Promax document's rendered HTML.
+          const bool nonLabelTag=tag==L"INPUT" || tag==L"SELECT" ||
+              tag==L"TEXTAREA" || tag==L"BUTTON" || tag==L"OPTION" ||
+              tag==L"SCRIPT" || tag==L"STYLE" || tag==L"BODY" ||
+              tag==L"HTML" || tag==L"HEAD" || tag==L"TITLE";
+          if (!nonLabelTag &&
+              SUCCEEDED(element->get_innerText(&rawText)) && rawText) {
+            const UINT length=SysStringLen(rawText);
+            if (length>0 && length<=80) text.assign(rawText,length);
+          }
+          if (rawText) SysFreeString(rawText);
+
+          const std::wstring label=Normalize021101DomLabel(text);
+          if (Is021101DomLabel(label)) {
+            IHTMLElement2* element2=nullptr;
+            IHTMLRect* htmlRect=nullptr;
+            RECT rect={};
+            bool hasRect=false;
+            if (SUCCEEDED(element->QueryInterface(IID_IHTMLElement2,
+                reinterpret_cast<void**>(&element2))) && element2 &&
+                SUCCEEDED(element2->getBoundingClientRect(&htmlRect)) && htmlRect) {
+              long left=0,top=0,right=0,bottom=0;
+              if (SUCCEEDED(htmlRect->get_left(&left)) &&
+                  SUCCEEDED(htmlRect->get_top(&top)) &&
+                  SUCCEEDED(htmlRect->get_right(&right)) &&
+                  SUCCEEDED(htmlRect->get_bottom(&bottom)) &&
+                  right>left+2 && bottom>top+2) {
+                POINT points[2]={{left,top},{right,bottom}};
+                if (ClientToScreen(child,&points[0]) &&
+                    ClientToScreen(child,&points[1])) {
+                  rect={points[0].x,points[0].y,points[1].x,points[1].y};
+                  hasRect=rect.left>=context->boundary.left &&
+                      rect.top>=context->boundary.top &&
+                      rect.right<=context->boundary.right &&
+                      rect.bottom<=context->boundary.bottom;
+                }
+              }
+            }
+            if (htmlRect) htmlRect->Release();
+            if (element2) element2->Release();
+
+            if (hasRect) {
+              const bool duplicate=std::any_of(context->controls->begin(),
+                  context->controls->end(),[&](const VisibleControl& prior) {
+                    return prior.type==UIA_TextControlTypeId &&
+                        prior.name==label &&
+                        prior.rect.left==rect.left && prior.rect.top==rect.top &&
+                        prior.rect.right==rect.right && prior.rect.bottom==rect.bottom;
+                  });
+              if (!duplicate)
+                context->controls->push_back({UIA_TextControlTypeId,label,rect,ROLE_SYSTEM_STATICTEXT});
+            }
+          }
+          element->Release();
+        }
+        dispatch->Release();
+      }
+    }
+    elements->Release();
+  }
+  document->Release();
+  return TRUE;
+}
+static void Append021101HtmlLabels(HWND hwnd,const RECT& boundary,
+    std::vector<VisibleControl>* controls) {
+  HtmlLabelScanContext context={boundary,controls};
+  EnumChildWindows(hwnd,Append021101HtmlLabels,
+      reinterpret_cast<LPARAM>(&context));
+}
+
 static bool Is021101Input(const VisibleControl& c) {
   return c.type == UIA_EditControlTypeId || c.type == UIA_ComboBoxControlTypeId;
 }
@@ -1451,6 +1584,11 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   // its mere presence is not proof that the browser is on a results page.
   for (int attempt=0; attempt<40; ++attempt) {
     controls = Controls(hwnd);
+    // The report can take several seconds to expose its filter controls. Scan
+    // MSHTML initially and then every fifth retry instead of enumerating the
+    // entire document on every 400 ms poll.
+    if (attempt==0 || attempt%5==0)
+      Append021101HtmlLabels(hwnd,window,&controls);
     warehouseLabels=depositLabels=areaLabels=0;
     ruaFieldsFound=0;
     warehouse = FieldsFor021101Key(controls, L"armazem", 1, &warehouseLabels);
@@ -1460,6 +1598,22 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
     // Other builds expose one "Endereço" caption for the same two endpoints.
     // Both aliases are accepted only when their field is geometrically tied
     // to the Initial/Final row aligned with the already-resolved Deposit pair.
+    if (area.size() != 2 && warehouse.size() == 1 && deposit.size() == 2 &&
+        areaLabels > 0) {
+      // If the HTML label identifies one endpoint but MSHTML/IE does not
+      // expose a complete label-to-control relation, accept the second
+      // endpoint only from the validated Deposit-aligned row and only when
+      // the labelled endpoint is one of that exact pair.
+      const auto geometryArea=FieldsFor021101AreaByGeometry(controls,deposit,window);
+      const auto sameRect=[](const VisibleControl& a,const VisibleControl& b) {
+        return a.rect.left==b.rect.left && a.rect.top==b.rect.top &&
+            a.rect.right==b.rect.right && a.rect.bottom==b.rect.bottom;
+      };
+      if (area.size()==1 && geometryArea.size()==2 &&
+          std::any_of(geometryArea.begin(),geometryArea.end(),
+              [&](const VisibleControl& field) { return sameRect(field,area[0]); }))
+        area=geometryArea;
+    }
     if (area.size() != 2 && areaLabels == 0 &&
         warehouse.size() == 1 && deposit.size() == 2) {
       size_t ruaLabels = 0;
@@ -1617,6 +1771,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   if (!Fill031120Control(area[1], values[4])) return false;
 
   controls = Controls(hwnd);
+  Append021101HtmlLabels(hwnd,window,&controls);
   struct CountRow { std::wstring id; VisibleControl label; VisibleControl checkbox; };
   const std::wstring desiredCount = Normalize021101(values[5]);
   const VisibleControl* countHeader = nullptr;
