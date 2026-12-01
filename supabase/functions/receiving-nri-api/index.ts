@@ -329,11 +329,18 @@ async function agentUpdateFile(node:any,b:any){
     if(te)throw te;
     if(testRelease){
       const {data:file,error:fe}=await db.from("receiving_pull_agent_test_release_files")
-        .select("target,sha256,content_base64,content_type").eq("version",version).eq("target",target).maybeSingle();
+        .select("target,sha256,content_base64,content_type,encoding").eq("version",version).eq("target",target).maybeSingle();
       if(fe)throw fe;
       if(!file)throw new Error("Arquivo de teste não encontrado: "+target+".");
+      let contentBase64=file.content_base64;
+      if(file.encoding==="gzip-base64"){
+        const compressed=Uint8Array.from(atob(contentBase64),(ch)=>ch.charCodeAt(0));
+        const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
+        const expanded=new Uint8Array(await new Response(stream).arrayBuffer());
+        contentBase64=bytesToBase64(expanded);
+      }
       await db.from("receiving_pull_agent_nodes").update({last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",node.id);
-      return{version,target:file.target,sha256:file.sha256,content_type:file.content_type,content_base64:file.content_base64}
+      return{version,target:file.target,sha256:file.sha256,content_type:file.content_type,content_base64:contentBase64}
     }
   }
   const {data:release,error:re}=await db.from("receiving_pull_agent_releases").select("version,status,manifest").eq("version",version).eq("status","active").maybeSingle();if(re)throw re;
