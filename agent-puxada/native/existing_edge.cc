@@ -1455,14 +1455,17 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
     deposit = FieldsFor021101Key(controls, L"deposito", 2, &depositLabels);
     area = FieldsFor021101Key(controls, L"area", 2, &areaLabels);
     // Some Promax 02.11.01 layouts label the two area-range fields as "Rua".
-    // Use that alias only when both endpoints resolve to distinct controls,
-    // warehouse/deposit are fully recognized, Area itself is absent, and no
-    // competing location alias is present. Otherwise fail closed.
+    // Other builds expose one "Endereço" caption for the same two endpoints.
+    // Both aliases are accepted only when their field is geometrically tied
+    // to the Initial/Final row aligned with the already-resolved Deposit pair.
     if (area.size() != 2 && areaLabels == 0 &&
         warehouse.size() == 1 && deposit.size() == 2) {
       size_t ruaLabels = 0;
       const auto ruaFields = FieldsFor021101Key(controls, L"rua", 2, &ruaLabels);
       ruaFieldsFound = ruaFields.size();
+      size_t addressFieldLabels = 0;
+      const auto addressFields = FieldsFor021101Key(
+          controls, L"endereco", 1, &addressFieldLabels);
       auto hasAlias = [&](const wchar_t* key) {
         return std::any_of(controls.begin(), controls.end(), [&](const VisibleControl& control) {
           if (!Is021101Label(control) && !Is021101Input(control)) return false;
@@ -1483,6 +1486,22 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
           // Initial/Final columns already identified for Deposit.
           area = FieldsFor021101AreaByGeometry(controls, deposit, window);
         }
+      } else if (ruaLabels == 0 && addressFieldLabels == 1 &&
+                 noCompetingAlias && !hasAlias(L"posicao") &&
+                 addressFields.size() == 1) {
+        // Do not treat any arbitrary remaining edit as an Area endpoint:
+        // the single Endereço-linked edit must be one of the two controls
+        // in the geometrically validated row directly below the Deposit
+        // range. The matching opposite endpoint is then resolved by column.
+        const auto geometryArea = FieldsFor021101AreaByGeometry(controls, deposit, window);
+        const auto sameRect = [](const VisibleControl& a, const VisibleControl& b) {
+          return a.rect.left == b.rect.left && a.rect.top == b.rect.top &&
+              a.rect.right == b.rect.right && a.rect.bottom == b.rect.bottom;
+        };
+        const bool addressAnchorsPair = geometryArea.size() == 2 &&
+            std::any_of(geometryArea.begin(), geometryArea.end(),
+                [&](const VisibleControl& field) { return sameRect(field, addressFields[0]); });
+        if (addressAnchorsPair) area = geometryArea;
       }
     }
     edits=combos=0;
