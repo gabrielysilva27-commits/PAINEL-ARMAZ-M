@@ -509,36 +509,38 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
       name.find(L"conciliacao da contagem") != std::wstring::npos ||
       name.find(L"conciliação da contagem") != std::wstring::npos ||
       name.find(L"02.11.01") != std::wstring::npos;
-  // Prefer cheap, explicit window identity checks while polling. The full
-  // Edge accessibility tree can be slow to enumerate and this callback is
-  // called repeatedly while waiting for the 02.11.01 report to open.
-  // A title match is definitive; MSHTML inspection is reserved for legacy
-  // IEFrame windows, not every Chromium frame.
   const bool titleLooksPromax=name.find(L"promaxweb")!=std::wstring::npos;
   const bool foreground = HasForeground(hwnd);
-  // Edge IE mode hosts the MSHTML report inside a Chromium frame. Inspect the
-  // live document only for the active Edge window (or a legacy IEFrame) so
-  // generic Chromium titles do not hide a genuine 02.11.01 report.
-  const bool documentMatch = (windowClass==L"IEFrame" ||
-      (windowClass==L"Chrome_WidgetWin_1" && foreground))
-      ? Has021101PromaxDocument(hwnd) : false;
+
+  // An Edge title or tab can change before the IE-mode document and its
+  // controls are ready. Treat the title as a search hint only; the target
+  // must expose the 02.11.01 filter surface or its count-results grid.
+  const bool documentMatch = Has021101PromaxDocument(hwnd);
   bool automated=false,hasPromaxTab=false;
   int tabItems=0;
-  if(!titleMatch&&!documentMatch) {
-    if(!foreground)return TRUE;
-    if(!titleLooksPromax)InspectEdgeWindowCached(hwnd,&automated,&tabItems,&hasPromaxTab);
-    if(automated || (!titleLooksPromax&&!hasPromaxTab))return TRUE;
-  }
-  const bool activePromaxWindow=foreground&&!automated&&(titleLooksPromax||hasPromaxTab);
-  const bool formMatch = !titleMatch && !documentMatch &&
-      activePromaxWindow && LooksLike021101Form(hwnd);
-  if (titleMatch || documentMatch || formMatch) {
+  if(!titleLooksPromax && !documentMatch)
+    InspectEdgeWindowCached(hwnd,&automated,&tabItems,&hasPromaxTab);
+  if(automated) return TRUE;
+
+  const bool promaxContext = titleLooksPromax || hasPromaxTab ||
+      documentMatch || titleMatch;
+  const bool reportSurfaceReady = promaxContext && LooksLike021101Form(hwnd);
+  if (reportSurfaceReady) {
     HWND* chosen = reinterpret_cast<HWND*>(raw);
     if (!*chosen || foreground ||
         (!IsWindowEnabled(*chosen) && IsWindowEnabled(hwnd))) *chosen = hwnd;
     if (foreground) return FALSE;
   }
   return TRUE;
+}
+static HWND WaitFor021101Window(int attempts) {
+  for (int i=0; i<attempts; ++i) {
+    HWND report=nullptr;
+    EnumWindows(Find021101Window,reinterpret_cast<LPARAM>(&report));
+    if(report) return report;
+    if(i+1<attempts) Sleep(200);
+  }
+  return nullptr;
 }
 
 // Windows normally blocks a background process from stealing focus. The agent
@@ -1399,29 +1401,37 @@ static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
 
 static bool LooksLike021101Form(HWND hwnd) {
   const auto controls = Controls(hwnd);
-  bool warehouse = false, deposit = false, area = false;
-  bool count = false, visualize = false;
-  int inputs = 0;
+  bool warehouse = false, deposit = false;
+  bool count = false, visualize = false, back = false;
+  int inputs = 0, numericRows = 0, checkboxes = 0;
+  auto isCheck = [](const VisibleControl& c) {
+    return c.type == UIA_CheckBoxControlTypeId || c.type == UIA_RadioButtonControlTypeId ||
+      c.legacyRole == ROLE_SYSTEM_CHECKBUTTON || c.legacyRole == ROLE_SYSTEM_RADIOBUTTON;
+  };
   for (const auto& c : controls) {
     const std::wstring name = Normalize021101(c.name);
     if (name.find(L"armazem") != std::wstring::npos) warehouse = true;
     if (name.find(L"deposito") != std::wstring::npos) deposit = true;
-    if (name.find(L"area") != std::wstring::npos) area = true;
     // Count header may have a suffix in Edge's accessible name, but must
     // never match "Recontagem". That column is not the requested identifier.
     if (name.rfind(L"contagem",0)==0 && name.rfind(L"recontagem",0)!=0) count = true;
+    if (c.type == UIA_ButtonControlTypeId && name == L"voltar") back = true;
     if (Is021101VisualizeAction(c)) visualize = true;
     if (Is021101Input(c)) ++inputs;
+    if (isCheck(c)) ++checkboxes;
+    if (!Is021101Input(c) && c.type != UIA_ButtonControlTypeId && !isCheck(c) &&
+        !name.empty() && name.size() <= 3 &&
+        std::all_of(name.begin(), name.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
+      ++numericRows;
   }
-  // Generic Promax home pages can contain isolated warehouse/deposit
-  // labels and navigation buttons. Use the fallback only when the active
-  // Promax tab exposes the complete five-input filter form and Visualizar.
-  // Explicit report titles and the 02.11.01 MSHTML endpoint remain stronger
-  // identifiers and do not depend on this heuristic.
-  // A live count grid header plus Visualizar can identify the report even
-  // when Edge does not expose filter captions as separate accessible labels.
-  // Fill021101 still fails closed until every required filter field resolves.
-  return (count && visualize) || (warehouse && deposit && inputs >= 5 && visualize);
+  // Only accept a live filter surface with Visualizar, or a results grid
+  // with Voltar, the Contagem column, numeric rows and matching checkboxes.
+  // A browser title alone is never enough: Edge can publish the report title
+  // before the MSHTML form or its accessibility tree is ready.
+  const bool filterSurface =
+      (count && visualize) || (warehouse && deposit && inputs >= 5 && visualize);
+  const bool resultsSurface = back && count && numericRows > 0 && checkboxes > 0;
+  return filterSurface || resultsSurface;
 }
 
 static thread_local std::wstring COUNT021101_ISSUE;
@@ -2304,9 +2314,9 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut021101";
       TargetWindow target = { nullptr, shortcutStage, -1, {} };
       if (countStage) {
-        HWND report = nullptr;
-        EnumWindows(Find021101Window, reinterpret_cast<LPARAM>(&report));
-        target.hwnd = report;
+        // Initial filter lookup waits for the actual report controls instead
+        // of accepting a title-only Edge window during page navigation.
+        target.hwnd = WaitFor021101Window(stage==L"filters021101" ? 60 : 10);
       } else if(stage==L"filters030519"||stage==L"csv030519"||stage==L"generate030519"||stage==L"close030519"){
         HWND report=nullptr;EnumWindows(FindABCSalesWindow,reinterpret_cast<LPARAM>(&report));target.hwnd=report;
       } else if (stage == L"filters03023601" || stage == L"csv03023601" || stage==L"close03023601") {
@@ -2346,7 +2356,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             if (!FocusWindow(candidate)) continue;
             if (!OpenShortcut(candidate, reportCode)) continue;
             result = L"shortcut-no-report-window";
-            const int waitAttempts = stage == L"shortcut021101" ? 90 : 30;
+            const int waitAttempts = stage == L"shortcut021101" ? 150 : 30;
             for (int i = 0; i < waitAttempts; ++i) {
               Sleep(200);
               if(stage==L"shortcut030519"){
