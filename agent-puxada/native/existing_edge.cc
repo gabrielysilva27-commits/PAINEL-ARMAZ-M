@@ -1584,7 +1584,11 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   // its mere presence is not proof that the browser is on a results page.
   for (int attempt=0; attempt<40; ++attempt) {
     controls = Controls(hwnd);
-    Append021101HtmlLabels(hwnd,window,&controls);
+    // The report can take several seconds to expose its filter controls. Scan
+    // MSHTML initially and then every fifth retry instead of enumerating the
+    // entire document on every 400 ms poll.
+    if (attempt==0 || attempt%5==0)
+      Append021101HtmlLabels(hwnd,window,&controls);
     warehouseLabels=depositLabels=areaLabels=0;
     ruaFieldsFound=0;
     warehouse = FieldsFor021101Key(controls, L"armazem", 1, &warehouseLabels);
