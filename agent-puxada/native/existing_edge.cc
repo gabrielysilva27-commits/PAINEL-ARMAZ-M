@@ -93,6 +93,24 @@ static void ProbeAccessibility(HWND hwnd, Scan* scan, const std::wstring& window
             if (label.find(L"armazem") != std::wstring::npos) ++scan->countWarehouseLabels;
             if (label.find(L"deposito") != std::wstring::npos) ++scan->countDepositLabels;
             if (label.find(L"contagem") != std::wstring::npos) ++scan->countCountLabels;
+
+            // Emit geometry-only tags for the small set of filter captions
+            // relevant to the 02.11.01 area mapping. Never transmit label text
+            // or values; coordinates are relative to the report window.
+            const wchar_t* labelKind = nullptr;
+            if (label.find(L"armazem") != std::wstring::npos) labelKind = L"WH";
+            else if (label.find(L"deposito") != std::wstring::npos) labelKind = L"DEP";
+            else if (label.find(L"area") != std::wstring::npos) labelKind = L"AREA";
+            else if (label.find(L"rua") != std::wstring::npos) labelKind = L"RUA";
+            else if (label.find(L"endereco") != std::wstring::npos) labelKind = L"ADDR";
+            else if (label.find(L"posicao") != std::wstring::npos) labelKind = L"POS";
+            if (labelKind && scan->layout.size() < 90) {
+              scan->layout.push_back(windowIndex + L":L" + labelKind + L":" +
+                  std::to_wstring(rect.left-windowRect.left) + L":" +
+                  std::to_wstring(rect.top-windowRect.top) + L":" +
+                  std::to_wstring(rect.right-rect.left) + L":" +
+                  std::to_wstring(rect.bottom-rect.top));
+            }
           }
           if ((type == UIA_EditControlTypeId || type == UIA_ComboBoxControlTypeId ||
                type == UIA_CheckBoxControlTypeId || type == UIA_ButtonControlTypeId) &&
