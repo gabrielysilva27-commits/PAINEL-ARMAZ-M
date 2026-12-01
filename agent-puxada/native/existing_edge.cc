@@ -501,6 +501,12 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   if (!IsWindowVisible(hwnd)) return TRUE;
   const std::wstring windowClass = ClassName(hwnd);
   if (windowClass != L"Chrome_WidgetWin_1" && windowClass != L"IEFrame") return TRUE;
+  // Identity-only lookup: the report title or the known IE-mode document
+  // endpoint identifies the target window. UI Automation is deliberately
+  // not queried here because this callback is polled repeatedly while the
+  // report opens, and a slow/stale UIA tree can stall the agent before it
+  // reaches the field-detection stage.
+  if (!HasForeground(hwnd)) return TRUE;
   wchar_t title[512] = {};
   GetWindowTextW(hwnd, title, 512);
   std::wstring name(title);
@@ -509,33 +515,13 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
       name.find(L"conciliacao da contagem") != std::wstring::npos ||
       name.find(L"conciliação da contagem") != std::wstring::npos ||
       name.find(L"02.11.01") != std::wstring::npos;
-  const bool titleLooksPromax=name.find(L"promaxweb")!=std::wstring::npos;
-  const bool foreground = HasForeground(hwnd);
-  // The report must belong to the window that is actually in front. A
-  // background Edge window can expose stale hidden-tab controls which vanish
-  // as soon as FocusWindow activates that window.
-  if (!foreground) return TRUE;
+  const bool documentMatch = !titleMatch && Has021101PromaxDocument(hwnd);
+  if (!titleMatch && !documentMatch) return TRUE;
 
-  // An Edge title or tab can change before the IE-mode document and its
-  // controls are ready. Treat the title as a search hint only; the target
-  // must expose the 02.11.01 filter surface or its count-results grid.
-  const bool documentMatch = Has021101PromaxDocument(hwnd);
-  bool automated=false,hasPromaxTab=false;
-  int tabItems=0;
-  if(!titleLooksPromax && !documentMatch)
-    InspectEdgeWindowCached(hwnd,&automated,&tabItems,&hasPromaxTab);
-  if(automated) return TRUE;
-
-  const bool promaxContext = titleLooksPromax || hasPromaxTab ||
-      documentMatch || titleMatch;
-  const bool reportSurfaceReady = promaxContext && LooksLike021101Form(hwnd);
-  if (reportSurfaceReady) {
-    HWND* chosen = reinterpret_cast<HWND*>(raw);
-    if (!*chosen || foreground ||
-        (!IsWindowEnabled(*chosen) && IsWindowEnabled(hwnd))) *chosen = hwnd;
-    if (foreground) return FALSE;
-  }
-  return TRUE;
+  // Controls are resolved and validated by Fill021101 after this identity
+  // check. A matching title never authorizes filling arbitrary controls.
+  *reinterpret_cast<HWND*>(raw) = hwnd;
+  return FALSE;
 }
 static HWND WaitFor021101Window(int attempts) {
   HWND previous=nullptr;
