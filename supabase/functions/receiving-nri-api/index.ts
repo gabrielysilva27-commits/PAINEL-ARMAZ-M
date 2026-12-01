@@ -253,9 +253,28 @@ async function latestAgentRelease(){
   const {data,error}=await db.from("receiving_pull_agent_releases").select("*").eq("status","active").order("published_at",{ascending:false}).limit(1).maybeSingle();
   if(error)throw error;return data||null
 }
+async function latestAdmTestRelease(node:any){
+  if(node?.slot_code!=="ADM"||node?.hostname!=="IMP02408")return null;
+  const {data,error}=await db.from("receiving_pull_agent_test_releases")
+    .select("*").eq("slot_code","ADM").eq("hostname","IMP02408")
+    .eq("status","testing").gt("expires_at",new Date().toISOString())
+    .order("created_at",{ascending:false}).limit(1).maybeSingle();
+  if(error)throw error;return data||null
+}
 async function agentUpdateManifest(node:any,b:any){
   node=await touchAgentNode(node,b);
-  const now=new Date().toISOString(),release=await latestAgentRelease(),current=clean(b.agent_version,40)||node.agent_version||"0.0.0",updater=clean(b.updater_version,20)||node.updater_version||"0";
+  const now=new Date().toISOString(),current=clean(b.agent_version,40)||node.agent_version||"0.0.0",updater=clean(b.updater_version,20)||node.updater_version||"0";
+  const testRelease=await latestAdmTestRelease(node);
+  if(testRelease&&compareAgentVersions(current,testRelease.version)<0){
+    if(compareAgentVersions(updater,testRelease.min_updater_version)<0){
+      const msg="Atualizador local antigo demais para instalar o build de teste "+testRelease.version+".";
+      await db.from("receiving_pull_agent_nodes").update({last_update_checked_at:now,update_status:"manual_required",update_target_version:testRelease.version,update_error:msg,updated_at:now}).eq("id",node.id);
+      return{update_available:false,manual_required:true,latest_version:testRelease.version,error:msg}
+    }
+    await db.from("receiving_pull_agent_nodes").update({last_update_checked_at:now,update_status:"available",update_target_version:testRelease.version,update_error:null,updated_at:now}).eq("id",node.id);
+    return{update_available:true,release:{version:testRelease.version,commit_sha:testRelease.commit_sha||null,files:testRelease.manifest,notes:testRelease.notes||"Build de teste isolado para ADM; não é uma release pública."}}
+  }
+  const release=await latestAgentRelease();
   if(!release){
     await db.from("receiving_pull_agent_nodes").update({last_update_checked_at:now,update_status:"current",update_target_version:null,update_error:null,updated_at:now}).eq("id",node.id);
     return{update_available:false,latest_version:current}
@@ -303,6 +322,20 @@ function agentAssetUrl(value:any,version:string){
 async function agentUpdateFile(node:any,b:any){
   const version=clean(b.version,40),target=clean(b.target,240).replace(/\\/g,"/");
   if(!version||!target||target.includes("..")||!target.match(/^(app|driver)\//))throw new Error("Arquivo de atualização inválido.");
+  if(node?.slot_code==="ADM"&&node?.hostname==="IMP02408"){
+    const {data:testRelease,error:te}=await db.from("receiving_pull_agent_test_releases")
+      .select("version").eq("version",version).eq("slot_code","ADM").eq("hostname","IMP02408")
+      .eq("status","testing").gt("expires_at",new Date().toISOString()).maybeSingle();
+    if(te)throw te;
+    if(testRelease){
+      const {data:file,error:fe}=await db.from("receiving_pull_agent_test_release_files")
+        .select("target,sha256,content_base64,content_type").eq("version",version).eq("target",target).maybeSingle();
+      if(fe)throw fe;
+      if(!file)throw new Error("Arquivo de teste não encontrado: "+target+".");
+      await db.from("receiving_pull_agent_nodes").update({last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",node.id);
+      return{version,target:file.target,sha256:file.sha256,content_type:file.content_type,content_base64:file.content_base64}
+    }
+  }
   const {data:release,error:re}=await db.from("receiving_pull_agent_releases").select("version,status,manifest").eq("version",version).eq("status","active").maybeSingle();if(re)throw re;
   if(!release)throw new Error("Versão de atualização não está ativa.");
   const {data:file,error}=await db.from("receiving_pull_agent_release_files").select("target,sha256,content_base64,content_type").eq("version",version).eq("target",target).maybeSingle();if(error)throw error;
