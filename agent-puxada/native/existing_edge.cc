@@ -176,6 +176,36 @@ static bool HasPromaxDocumentSurface(HWND hwnd) {
   return state.found;
 }
 
+struct StockMovementDocumentState { bool found = false; };
+static BOOL CALLBACK FindStockMovementDocumentChild(HWND child, LPARAM raw) {
+  if (ClassName(child) != L"Internet Explorer_Server") return TRUE;
+  IHTMLDocument2* document = GetHtmlDocumentFromWindow(child);
+  if (!document) return TRUE;
+  bool matched = false;
+  if (IsPromax(document)) {
+    BSTR rawTitle = nullptr;
+    if (SUCCEEDED(document->get_title(&rawTitle)) && rawTitle) {
+      std::wstring title(rawTitle, SysStringLen(rawTitle));
+      SysFreeString(rawTitle);
+      std::transform(title.begin(), title.end(), title.begin(), towlower);
+      matched = title.find(L"movimenta") != std::wstring::npos &&
+          title.find(L"estoque") != std::wstring::npos;
+    }
+  }
+  document->Release();
+  if (matched) {
+    reinterpret_cast<StockMovementDocumentState*>(raw)->found = true;
+    return FALSE;
+  }
+  return TRUE;
+}
+static bool HasStockMovementDocument(HWND hwnd) {
+  StockMovementDocumentState state;
+  EnumChildWindows(hwnd, FindStockMovementDocumentChild, reinterpret_cast<LPARAM>(&state));
+  return state.found;
+}
+
+
 // Read the live document locally to distinguish the report from Edge's
 // generic browser frame. Page URL, title and entered data are never telemetry.
 static bool Is021101PromaxDocument(HWND child) {
@@ -459,8 +489,12 @@ static BOOL CALLBACK FindTarget(HWND hwnd, LPARAM raw) {
   GetWindowTextW(hwnd, title, 512);
   std::wstring name(title);
   std::transform(name.begin(), name.end(), name.begin(), towlower);
-  const bool reportMatch =
+  const bool reportTitleMatch =
       name.find(L"movimenta") != std::wstring::npos && name.find(L"estoque") != std::wstring::npos;
+  // Edge may keep a generic frame title while the IE-mode report document
+  // already has the exact stock-movement title. Match only the Promax MSHTML
+  // document, never a generic tab or a different site's page.
+  const bool reportMatch = reportTitleMatch || HasStockMovementDocument(hwnd);
   if (!target->home) {
     if (!reportMatch) return TRUE;
     target->hwnd = hwnd; target->score = 1; return FALSE;
