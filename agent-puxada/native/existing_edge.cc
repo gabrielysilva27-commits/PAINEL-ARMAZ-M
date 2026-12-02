@@ -157,6 +157,25 @@ static IHTMLDocument2* GetHtmlDocumentFromWindow(HWND child) {
   return SUCCEEDED(hr) ? document : nullptr;
 }
 
+struct PromaxSurfaceState { bool found = false; };
+static BOOL CALLBACK FindPromaxDocumentChild(HWND child, LPARAM raw) {
+  if (ClassName(child) != L"Internet Explorer_Server") return TRUE;
+  IHTMLDocument2* document = GetHtmlDocumentFromWindow(child);
+  if (!document) return TRUE;
+  const bool matched = IsPromax(document);
+  document->Release();
+  if (matched) {
+    reinterpret_cast<PromaxSurfaceState*>(raw)->found = true;
+    return FALSE;
+  }
+  return TRUE;
+}
+static bool HasPromaxDocumentSurface(HWND hwnd) {
+  PromaxSurfaceState state;
+  EnumChildWindows(hwnd, FindPromaxDocumentChild, reinterpret_cast<LPARAM>(&state));
+  return state.found;
+}
+
 // Read the live document locally to distinguish the report from Edge's
 // generic browser frame. Page URL, title and entered data are never telemetry.
 static bool Is021101PromaxDocument(HWND child) {
@@ -323,17 +342,15 @@ static BOOL CALLBACK VisitWindow(HWND hwnd, LPARAM state) {
     ++scan->reportWindows;
     ProbeAccessibility(hwnd, scan, std::to_wstring(scan->reportWindows));
   }
-  RECT bounds={};
-  if(IsWindowVisible(hwnd)&&GetWindowRect(hwnd,&bounds)&&bounds.right-bounds.left>500&&scan->windows.size()<20){
-    const std::wstring kind=countReport?L"COUNT":title.find(L"ocp carregamento")!=std::wstring::npos?L"OCP":title.find(L"promaxweb")!=std::wstring::npos?L"HOME":stockReport?L"STOCK":L"OTHER";
-    HWND owner=GetAncestor(hwnd,GA_ROOTOWNER);
-    scan->windows.push_back(kind+L":enabled="+std::to_wstring(IsWindowEnabled(hwnd)?1:0)+L":foreground="+std::to_wstring(GetAncestor(GetForegroundWindow(),GA_ROOT)==hwnd?1:0)+L":owner_enabled="+std::to_wstring(IsWindowEnabled(owner)?1:0));
-  }
   const size_t before = scan->surfaces.size();
   const bool prior = scan->edgeWindow;
   scan->edgeWindow = true;
   EnumChildWindows(hwnd, VisitChild, state);
   scan->edgeWindow = prior;
+  bool hasPromaxDocument = false;
+  for (size_t i = before; i < scan->surfaces.size(); ++i) {
+    if (scan->surfaces[i].promax) { hasPromaxDocument = true; break; }
+  }
   // IEFrame windows are classified by their own MSHTML child document.
   // Chromium tab inspection below is not applicable to the legacy IE frame.
   if (!chromiumWindow) return TRUE;
@@ -343,17 +360,25 @@ static BOOL CALLBACK VisitWindow(HWND hwnd, LPARAM state) {
   bool hasPromaxTab = false;
   int tabItems = 0;
   InspectEdgeWindowCached(hwnd, &automated, &tabItems, &hasPromaxTab);
-  if ((titleLooksPromax || hasPromaxTab) && !automated && !stockReport && !countReport) {
+  const bool promaxWindow = titleLooksPromax || hasPromaxTab || hasPromaxDocument;
+  RECT bounds = {};
+  if (IsWindowVisible(hwnd) && GetWindowRect(hwnd, &bounds) &&
+      bounds.right-bounds.left > 500 && scan->windows.size() < 20) {
+    const std::wstring kind = countReport ? L"COUNT" :
+        title.find(L"ocp carregamento") != std::wstring::npos ? L"OCP" :
+        stockReport ? L"STOCK" : promaxWindow ? L"HOME" : L"OTHER";
+    HWND owner = GetAncestor(hwnd, GA_ROOTOWNER);
+    scan->windows.push_back(kind + L":enabled=" + std::to_wstring(IsWindowEnabled(hwnd) ? 1 : 0) +
+        L":foreground=" + std::to_wstring(GetAncestor(GetForegroundWindow(), GA_ROOT) == hwnd ? 1 : 0) +
+        L":owner_enabled=" + std::to_wstring(IsWindowEnabled(owner) ? 1 : 0));
+  }
+  if (promaxWindow && !automated && !stockReport && !countReport) {
     ++scan->homeWindows;
-    // Only map controls when Promax is the active tab; a background Promax tab
-    // is enough for readiness but its window currently exposes another page.
-    if (titleLooksPromax) {
+    // The IE-mode document is the authoritative signal when Edge's tab title
+    // is generic or its accessibility tree omits the tab item.
+    if (titleLooksPromax || hasPromaxDocument) {
       const bool foregroundPromax = GetAncestor(GetForegroundWindow(), GA_ROOT) == hwnd;
       if (foregroundPromax) ++scan->countActivePromaxWindows;
-      // Also scan the active Promax content when the report remains inside
-      // the generic Promaxweb window instead of receiving its own title.
-      // Only allowlisted static-label categories are counted; no names or
-      // entered values are emitted to telemetry.
       ProbeAccessibility(hwnd, scan, L"H" + std::to_wstring(scan->homeWindows), foregroundPromax);
     }
   }
@@ -445,7 +470,11 @@ static BOOL CALLBACK FindTarget(HWND hwnd, LPARAM raw) {
   bool hasPromaxTab = false;
   int tabItems = 0;
   InspectEdgeWindow(hwnd, &automated, &tabItems, &hasPromaxTab);
-  const bool match = name.find(L"promaxweb") != std::wstring::npos || hasPromaxTab;
+  // IE mode can expose the live Promax document even when Edge's title and
+  // UI Automation tab item are generic or temporarily unavailable.
+  const bool hasPromaxDocument = HasPromaxDocumentSurface(hwnd);
+  const bool match = name.find(L"promaxweb") != std::wstring::npos ||
+      hasPromaxTab || hasPromaxDocument;
   if (!match || automated) return TRUE;
   target->candidates.push_back(hwnd);
 

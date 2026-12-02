@@ -100,8 +100,14 @@ Sub Visit(folder, depth)
 End Sub
 On Error Resume Next
 Stage "conectando ao Outlook classico"
+Set outlook = Nothing
 Set outlook = GetObject(, "Outlook.Application")
-If Err.Number <> 0 Then
+If Err.Number <> 0 Or outlook Is Nothing Then
+ Err.Clear
+ Stage "iniciando Outlook classico"
+ Set outlook = CreateObject("Outlook.Application")
+End If
+If Err.Number <> 0 Or outlook Is Nothing Then
  fatal = "Outlook classico nao disponivel para o usuario do agente (" & CStr(Err.Number) & ")."
  Err.Clear
 Else
