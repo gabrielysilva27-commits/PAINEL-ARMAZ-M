@@ -627,6 +627,8 @@ static bool ActivatePromaxTab(HWND hwnd) {
   std::wstring active(currentTitle);
   std::transform(active.begin(), active.end(), active.begin(), towlower);
   if (active.find(L"promaxweb") != std::wstring::npos) return true;
+  // The live MSHTML document is authoritative when Edge hides its IE-mode tab label.
+  if (HasPromaxDocumentSurface(hwnd)) return true;
 
   IUIAutomation* automation = nullptr;
   IUIAutomationElement* root = nullptr;
@@ -788,43 +790,23 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
   if (!GetWindowRect(hwnd, &window)) return result;
   const int width = window.right - window.left;
   const int height = window.bottom - window.top;
-  IUIAutomation* automation = nullptr;
-  IUIAutomationElement* root = nullptr;
-  IUIAutomationCondition* condition = nullptr;
-  IUIAutomationElementArray* elements = nullptr;
+  // Controls() enumerates both the Edge frame and its Internet Explorer_Server
+  // children. IE-mode pages may expose the shortcut field only from that root.
   std::vector<RECT> fields, buttons;
-  if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
-      IID_IUIAutomation, reinterpret_cast<void**>(&automation))) && automation &&
-      SUCCEEDED(automation->ElementFromHandle(hwnd, &root)) && root &&
-      SUCCEEDED(automation->CreateTrueCondition(&condition)) && condition &&
-      SUCCEEDED(root->FindAll(TreeScope_Descendants, condition, &elements)) && elements) {
-    int count = 0;
-    elements->get_Length(&count);
-    for (int i = 0; i < count && i < 2000; ++i) {
-      IUIAutomationElement* item = nullptr;
-      if (FAILED(elements->GetElement(i, &item)) || !item) continue;
-      CONTROLTYPEID type = 0;
-      RECT r = {};
-      if (SUCCEEDED(item->get_CurrentControlType(&type)) &&
-          SUCCEEDED(item->get_CurrentBoundingRectangle(&r)) &&
-          r.right > r.left && r.bottom > r.top &&
-          r.left > window.left + width * 3 / 4 &&
-          r.top > window.top + 100 && r.top < window.top + height / 3 &&
-          r.right <= window.right + 8 && r.bottom <= window.bottom) {
-        if (type == UIA_EditControlTypeId && r.right-r.left >= 65 &&
-            r.right-r.left <= 260 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
-          fields.push_back(r);
-        else if (type == UIA_ButtonControlTypeId && r.right-r.left >= 16 &&
-            r.right-r.left <= 65 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
-          buttons.push_back(r);
-      }
-      item->Release();
-    }
+  for (const auto& control : Controls(hwnd)) {
+    const RECT& r = control.rect;
+    if (r.right <= r.left || r.bottom <= r.top ||
+        r.left <= window.left + width * 3 / 4 ||
+        r.top <= window.top + 100 || r.top >= window.top + height / 3 ||
+        r.right > window.right + 8 || r.bottom > window.bottom)
+      continue;
+    if (control.type == UIA_EditControlTypeId && r.right-r.left >= 65 &&
+        r.right-r.left <= 260 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
+      fields.push_back(r);
+    else if (control.type == UIA_ButtonControlTypeId && r.right-r.left >= 16 &&
+        r.right-r.left <= 65 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
+      buttons.push_back(r);
   }
-  if (elements) elements->Release();
-  if (condition) condition->Release();
-  if (root) root->Release();
-  if (automation) automation->Release();
   int matches = 0;
   for (const RECT& field : fields) for (const RECT& button : buttons) {
     const int fieldMid = (field.top + field.bottom) / 2;
