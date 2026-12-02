@@ -221,7 +221,7 @@ function futureIso(minutes:number){return new Date(Date.now()+minutes*60000).toI
 async function getAgentStatus(){
   const {data:settings,error}=await db.from("receiving_pull_agent").select("*").eq("id",1).single();if(error)throw error;
   const latestRelease=await latestAgentRelease();
-  const {data:nodes,error:ne}=await db.from("receiving_pull_agent_nodes").select("*").eq("logical_agent_id",1).order("slot_code");if(ne)throw ne;
+  const {data:nodes,error:ne}=await db.from("receiving_pull_agent_nodes").select("*").eq("logical_agent_id",1).eq("active",true).order("slot_code");if(ne)throw ne;
   const {data:lastRun,error:re}=await db.from("receiving_pull_agent_runs").select("*,node:receiving_pull_agent_nodes(display_name,slot_code,hostname)").order("started_at",{ascending:false}).limit(1).maybeSingle();if(re)throw re;
   const {data:pending,error:pe}=await db.from("receiving_pull_sync_requests").select("id,status,request_type,requested_at,date_from,date_to,claimed_by_node_id,lease_expires_at").in("status",["pending","running"]).order("requested_at",{ascending:true}).limit(5);if(pe)throw pe;
   const safeNodes=(nodes||[]).map((n:any)=>{const x={...n,token_ready:!!n.token_hash,online:agentOnline(n.last_seen_at)};delete x.token_hash;return x});
