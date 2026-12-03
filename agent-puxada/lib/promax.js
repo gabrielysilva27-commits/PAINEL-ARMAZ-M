@@ -1796,9 +1796,45 @@ async function exportInNormalEdge(job, config, rootDir, validateCsv) {
       vals.operationFrom !== "251" || vals.operationTo !== "314") {
     throw new Error("EDGE_FILTERS_UNSUPPORTED");
   }
-  existingEdge.act("shortcut");
-  await sleep(1800);
-  existingEdge.act("filters", vals);
+  // Prefer an already-open stock-movement report. The Promax window can
+  // survive between scheduled runs even when its home tab/title is not active.
+  // Fall back to the home shortcut only when no report window is found.
+  function act020501(stage, values) {
+    try {
+      return existingEdge.act(stage, values);
+    } catch (error) {
+      const message = String(error && error.message || error);
+      if (message.indexOf("EDGE_NATIVE_") === 0) {
+        throw new Error(message + "_stage_" + stage);
+      }
+      throw error;
+    }
+  }
+  async function reportAction(stage, values) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return act020501(stage, values);
+      } catch (error) {
+        if (attempt === 2 || !/window-not-foreground/.test(String(error && error.message || error))) {
+          throw error;
+        }
+        await sleep(1000);
+      }
+    }
+  }
+  let formReady = false;
+  try {
+    await reportAction("filters", vals);
+    formReady = true;
+  } catch (error) {
+    const message = String(error && error.message || error);
+    if (!/window-not-found/.test(message)) throw error;
+  }
+  if (!formReady) {
+    await reportAction("shortcut");
+    await sleep(1800);
+    await reportAction("filters", vals);
+  }
   await sleep(1600);
   // The report window is brought to the front by the native action. Export
   // through the visible CSV control, then accept Edge's legacy save prompt.
