@@ -166,3 +166,17 @@
 #blitzView .blitz-chart-empty{display:flex;align-items:center;justify-content:center;min-height:130px;color:#687386;font-size:12px;text-align:center}
 @container(max-width:850px){#blitzView .blitz-chart-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#blitzView .blitz-chart-grid .blitz-chart:last-child{grid-column:1/-1}}
 @container(max-width:550px){#blitzView .blitz-chart-grid{grid-template-columns:minmax(0,1fr)}#blitzView .blitz-chart-grid .blitz-chart:last-child{grid-column:auto}}
+
+/* Tiny current-month performance summary for the conferencer portal. */
+#blitzView .blitz-goal-block{display:grid;gap:8px;margin-bottom:14px}
+#blitzView .blitz-goal-heading{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:0 2px}
+#blitzView .blitz-goal-heading strong{font-size:13px;font-weight:900;color:var(--pa-ink)}
+#blitzView .blitz-goal-heading span{font-size:11px;color:var(--pa-muted);text-transform:capitalize}
+#blitzView .blitz-goal-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+#blitzView .blitz-goal-rate.below{border-top-color:#d92d20}
+#blitzView .blitz-goal-rate.below span{color:#b42318;font-weight:800}
+#blitzView .blitz-goal-rate.achieved{border-top-color:#219653}
+#blitzView .blitz-goal-rate.achieved span{color:#247044;font-weight:800}
+#blitzView .blitz-goal-rate.empty{border-top-color:#98a2b3}
+@media(max-width:680px){#blitzView .blitz-goal-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:380px){#blitzView .blitz-goal-cards{grid-template-columns:minmax(0,1fr)}}
