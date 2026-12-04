@@ -1838,11 +1838,17 @@ async function exportInNormalEdge(job, config, rootDir, validateCsv) {
   await sleep(1600);
   // The report window is brought to the front by the native action. Export
   // through the visible CSV control, then accept Edge's legacy save prompt.
+  let lastCsvError = "csv-not-found";
   await waitUntil(async function () {
-    try { existingEdge.act("csv"); return true; }
-    catch (error) { if (/csv-not-found/.test(String(error.message))) return false; throw error; }
+    try { await reportAction("csv", {}); return true; }
+    catch (error) {
+      lastCsvError = String(error && error.message || error);
+      if (/csv-not-found|window-not-found/.test(lastCsvError)) return false;
+      throw error;
+    }
   }, 60000, 1000).catch(function (error) {
-    if (/Tempo esgotado/.test(String(error.message))) throw new Error("EDGE_CSV_NOT_FOUND_AFTER_FILTERS");
+    if (/Tempo esgotado/.test(String(error.message)))
+      throw new Error("EDGE_CSV_NOT_FOUND_AFTER_FILTERS: " + lastCsvError);
     throw error;
   });
   await sleep(1200);

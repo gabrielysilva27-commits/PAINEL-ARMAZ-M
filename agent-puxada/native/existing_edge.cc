@@ -2391,7 +2391,19 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             if (!FocusWindow(candidate) || !ActivatePromaxTab(candidate)) continue;
             Sleep(350);
             if (!FocusWindow(candidate)) continue;
-            if (!OpenShortcut(candidate, reportCode)) continue;
+            // The Promax home shortcut can appear asynchronously after the IE-mode tab activates.
+            // Retry discovery for the 02.05.01 route only; other reports keep their existing timing.
+            const int shortcutControlAttempts = stage == L"shortcut" ? 12 : 1;
+            bool shortcutOpened = false;
+            for (int attempt = 0; attempt < shortcutControlAttempts; ++attempt) {
+              const ShortcutControls controls = FindShortcutControls(candidate);
+              if (controls.found) {
+                shortcutOpened = EnterShortcut(controls, reportCode);
+                break;
+              }
+              if (attempt + 1 < shortcutControlAttempts) Sleep(350);
+            }
+            if (!shortcutOpened) continue;
             result = L"shortcut-no-report-window";
             const int waitAttempts = stage == L"shortcut021101" ? 45 : 30;
             for (int i = 0; i < waitAttempts; ++i) {
