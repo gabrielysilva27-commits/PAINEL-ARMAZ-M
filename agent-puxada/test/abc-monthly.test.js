@@ -23,13 +23,31 @@ test('sales aggregates repeated products; totals and grouping labels are not pro
   assert.deepEqual(r.salesRows(rows),[{sku_code:'1',name:'Cerveja',boxes:1237}]);
   assert.equal(r.number('12.50'),12.5);assert.equal(r.number('1.200,50'),1200.5);assert.throws(()=>r.number('12x'));
 });
-test('map bounds come from exact boundary files; a missing boundary blocks publication',()=>{
+test('map bounds keep the exact opening file and reject a missing start boundary',()=>{
   const oldI=efd.inventory,oldM=efd.mapsRows;
   try{
-    const files=['MAPAS 01.08.2026.xlsx','MAPAS 15.09.2026.xlsx','MAPAS 31.10.2026.xlsx'].map((name,i)=>({name,relative_path:name,modified_at:'2026-11-01',size:1}));
+    const files=['MAPAS 01.08.2026.xlsx','MAPAS 15.09.2026.xlsx','MAPAS 31.10.2026.xlsx'].map(name=>({name,relative_path:name,modified_at:'2026-11-01',size:1}));
     efd.inventory=()=>({files,errors:[]});efd.mapsRows=(_,f)=>({rows:[{map:f.name.includes('01.08')?'101':'999'}],excluded:[{map:f.name.includes('01.08')?'100':'1000'}]});
-    assert.deepEqual([r.mapBounds('/maps',period('2026-11')).map_from,r.mapBounds('/maps',period('2026-11')).map_to],['100','1000']);
-    files.shift();assert.throws(()=>r.mapBounds('/maps',period('2026-11')),/BOUNDARY_DATE_MISSING/);
+    const bounds=r.mapBounds('/maps',period('2026-11'));
+    assert.deepEqual([bounds.map_from,bounds.map_to],['100','1000']);
+    files.shift();assert.throws(()=>r.mapBounds('/maps',period('2026-11')),/ABC_BOUNDARY_DATE_MISSING/);
+  }finally{efd.inventory=oldI;efd.mapsRows=oldM;}
+});
+test('map bounds use the next period first map as an exclusive end when the last day has no MAPAS file',()=>{
+  const oldI=efd.inventory,oldM=efd.mapsRows;
+  try{
+    const files=['MAPAS 01.09.2026.xlsx','MAPAS 28.11.2026.xlsx','MAPAS 01.12.2026.xlsx'].map(name=>({name,relative_path:name,modified_at:'2026-12-01',size:1}));
+    efd.inventory=()=>({files,errors:[]});
+    efd.mapsRows=(_,f)=>{
+      if(f.name.includes('01.09'))return{rows:[{map:'102'}],excluded:[{map:'100'}]};
+      if(f.name.includes('28.11'))return{rows:[{map:'198'}],excluded:[{map:'200'}]};
+      return{rows:[{map:'302'}],excluded:[{map:'300'}]};
+    };
+    const bounds=r.mapBounds('/maps',{...period('2026-12')});
+    assert.equal(bounds.map_from,'100');
+    assert.equal(bounds.map_to,'299');
+    assert.equal(bounds.next_source_date,'2026-12-01');
+    assert.equal(bounds.map_to_basis_file,'MAPAS 01.12.2026.xlsx');
   }finally{efd.inventory=oldI;efd.mapsRows=oldM;}
 });
 test('picking counts operating dates, ignores closed pallets and refuses wrong map ranges',()=>{

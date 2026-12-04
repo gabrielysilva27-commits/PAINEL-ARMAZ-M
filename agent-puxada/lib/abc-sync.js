@@ -25,7 +25,7 @@ async function sync(api,promax,config,root,log){
     try{const saved=JSON.parse(fs.readFileSync(checkpointFile,'utf8'));if(saved.identity===identity)checkpoint=saved;}catch{}
     const cached=kind=>{const c=checkpoint[kind];try{return c&&path.dirname(c.file)===path.join(root,'downloads')&&hash(c.file)===c.sha256?c.file:null;}catch{return null;}};
     const remember=(kind,file)=>{checkpoint[kind]={file,sha256:hash(file)};fs.mkdirSync(path.dirname(checkpointFile),{recursive:true});const tmp=checkpointFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(checkpoint));fs.renameSync(tmp,checkpointFile);};
-    log('ABC: mapas '+bounds.map_from+' ('+bounds.first_file+') a '+bounds.map_to+' ('+bounds.last_file+').');
+    log('ABC: mapas '+bounds.map_from+' ('+bounds.first_file+') a '+bounds.map_to+' ('+(bounds.map_to_basis_file||bounds.last_file)+').');
     // Preserve an OCP window already opened by the operator. Sales opens its
     // own report and may need to close OCP first to unlock the home shortcut.
     await stage('export_03023601');

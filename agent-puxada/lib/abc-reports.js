@@ -37,8 +37,7 @@ function mapNumbers(root,file){
   return mapNumbersFromSheets(efd.xlsxPreview(fs.readFileSync(path.join(root,file.relative_path)),5000));
 }
 function mapBounds(root,job){
-  // Scan all applicable yearly folders, plus the next year when available,
-  // so the next real map file can close the upper edge of a calendar period.
+  // Scan all applicable yearly folders, including the following year when available.
   const base=root.replace(/[\\/]+$/,''),byYear=/[\\/]\\d{4}$/.test(base);
   const startYear=+job.date_from.slice(0,4),endYear=+job.date_to.slice(0,4);
   const roots=byYear?Array.from({length:endYear-startYear+2},(_,i)=>base.slice(0,-4)+(startYear+i)).filter(p=>fs.existsSync(p)):[root];
@@ -47,23 +46,25 @@ function mapBounds(root,job){
   const allFiles=scans.flatMap(({root,scan})=>scan.files.map(f=>({...f,root,date:fileDate(f.name)}))).filter(f=>f.date).sort((a,b)=>a.date.localeCompare(b.date)||b.modified_at.localeCompare(a.modified_at));
   const files=allFiles.filter(f=>f.date>=job.date_from&&f.date<=job.date_to);
   if(!files.length)throw Error('ABC_MAP_FILES_MISSING: '+job.date_from+' até '+job.date_to);
-  // Calendar edges may be non-operating days. Anchor the period to the first
-  // actual MAPAS file within it. For the upper edge, use the first map ID in
-  // the next available MAPAS file minus one. This captures any intervening
-  // map IDs created on days without a MAPAS spreadsheet; OCP rows are still
-  // filtered by their actual dates before calculation.
+  // The first calendar day is a hard source boundary: never silently skip
+  // missing data at the beginning of a month. Only the upper edge may be
+  // non-operating; in that case the next month's first map is an exclusive
+  // boundary so the current period can still include maps from its final days.
   const sourceFirstDate=files[0].date,sourceLastDate=files.at(-1).date;
+  if(sourceFirstDate!==job.date_from)throw Error('ABC_BOUNDARY_DATE_MISSING: início esperado '+job.date_from+', encontrado '+sourceFirstDate);
   function boundary(date,smallest){const candidates=allFiles.filter(f=>f.date===date),sets=[];for(const f of candidates){const nums=mapNumbers(f.root,f);if(!nums.length)throw Error('ABC_MAP_IDS_MISSING: '+date+' '+f.relative_path);sets.push({file:roots.length>1?path.join(f.root,f.relative_path):f.relative_path,value:smallest?Math.min(...nums):Math.max(...nums)});}if(new Set(sets.map(x=>x.value)).size!==1)throw Error('ABC_CONFLICTING_BOUNDARY_FILES: '+date);return sets[0];}
   const first=boundary(sourceFirstDate,true),last=boundary(sourceLastDate,false);
   if(first.value>last.value)throw Error('ABC_MAP_RANGE_REVERSED');
-  const nextDate=allFiles.find(f=>f.date>job.date_to)?.date||null;
-  let mapTo=last.value,nextBoundary=null;
-  if(nextDate){
+  let mapTo=last.value,nextDate=null,nextBoundary=null,mapToBasisFile=last.file;
+  if(sourceLastDate!==job.date_to){
+    nextDate=allFiles.find(f=>f.date>job.date_to)?.date||null;
+    if(!nextDate)throw Error('ABC_BOUNDARY_DATE_MISSING: fim esperado '+job.date_to+', último arquivo '+sourceLastDate+' e nenhuma origem posterior disponível');
     nextBoundary=boundary(nextDate,true);
     if(nextBoundary.value<=last.value)throw Error('ABC_MAP_BOUNDARY_NOT_MONOTONIC: '+sourceLastDate+' -> '+nextDate);
     mapTo=nextBoundary.value-1;
+    mapToBasisFile=nextBoundary.file;
   }
   if(mapTo<last.value||first.value>mapTo)throw Error('ABC_MAP_RANGE_REVERSED');
-  return{map_from:String(first.value),map_to:String(mapTo),first_date:job.date_from,last_date:job.date_to,source_first_date:sourceFirstDate,source_last_date:sourceLastDate,first_file:first.file,last_file:last.file,next_source_date:nextDate,next_source_file:nextBoundary?.file||null,next_source_first_map:nextBoundary?String(nextBoundary.value):null,files_found:files.length,source_dates_found:new Set(files.map(f=>f.date)).size};
+  return{map_from:String(first.value),map_to:String(mapTo),first_date:job.date_from,last_date:job.date_to,source_first_date:sourceFirstDate,source_last_date:sourceLastDate,first_file:first.file,last_file:last.file,map_to_basis_file:mapToBasisFile,next_source_date:nextDate,next_source_file:nextBoundary?.file||null,next_source_first_map:nextBoundary?String(nextBoundary.value):null,files_found:files.length,source_dates_found:new Set(files.map(f=>f.date)).size};
 }
 module.exports={read,records,number,salesRows,parseSales,pickingRows,mapBounds,fileDate,mapNumbersFromSheets};
