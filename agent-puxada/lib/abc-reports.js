@@ -38,7 +38,7 @@ function mapNumbers(root,file){
 }
 function mapBounds(root,job){
   // Scan all applicable yearly folders, including the following year when available.
-  const base=root.replace(/[\\/]+$/,''),byYear=/[\\/]\\d{4}$/.test(base);
+  const base=root.replace(/[\\/]+$/,''),byYear=/[\\/]\d{4}$/.test(base);
   const startYear=+job.date_from.slice(0,4),endYear=+job.date_to.slice(0,4);
   const roots=byYear?Array.from({length:endYear-startYear+2},(_,i)=>base.slice(0,-4)+(startYear+i)).filter(p=>fs.existsSync(p)):[root];
   if(!roots.length)throw Error('ABC_MAP_ROOT_MISSING');

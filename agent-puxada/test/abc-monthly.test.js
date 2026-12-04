@@ -69,3 +69,30 @@ test('server and agent use the same calculation implementation',async()=>{
   const fs=require('fs'),path=require('path'),a=fs.readFileSync(path.join(__dirname,'../lib/abc-core.js'),'utf8').replace("'use strict';",'').replace('module.exports={period,buildCurve,calculateArea,norm};','export {period,buildCurve,calculateArea,norm};');
   assert.equal(fs.readFileSync(path.join(__dirname,'../../supabase/functions/abc-agent-api/abc-core.mjs'),'utf8'),a);
 });
+
+test('map bounds scan both annual folders when the period crosses January',()=>{
+  const fs=require('fs'),oldExists=fs.existsSync,oldI=efd.inventory,oldM=efd.mapsRows;
+  try{
+    const visited=[];
+    fs.existsSync=p=>String(p).endsWith('2026')||String(p).endsWith('2027');
+    efd.inventory=root=>{
+      visited.push(root);
+      const names=String(root).endsWith('2026')
+        ? ['MAPAS 01.10.2026.xlsx','MAPAS 30.12.2026.xlsx']
+        : ['MAPAS 02.01.2027.xlsx'];
+      return{errors:[],files:names.map(name=>({name,relative_path:name,modified_at:'2027-01-02',size:1}))};
+    };
+    efd.mapsRows=(_,f)=>{
+      if(f.name.includes('01.10'))return{rows:[{map:'101'}],excluded:[{map:'100'}]};
+      if(f.name.includes('30.12'))return{rows:[{map:'199'}],excluded:[{map:'200'}]};
+      return{rows:[{map:'300'}],excluded:[{map:'301'}]};
+    };
+    const bounds=r.mapBounds('C:\\maps\\2026',period('2027-01'));
+    assert.equal(visited.length,2);
+    assert.ok(visited.some(p=>String(p).endsWith('2026')));
+    assert.ok(visited.some(p=>String(p).endsWith('2027')));
+    assert.equal(bounds.map_from,'100');
+    assert.equal(bounds.map_to,'299');
+    assert.equal(bounds.next_source_date,'2027-01-02');
+  }finally{fs.existsSync=oldExists;efd.inventory=oldI;efd.mapsRows=oldM;}
+});
