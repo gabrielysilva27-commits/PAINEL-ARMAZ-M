@@ -131,6 +131,7 @@ jobs:
           node agent-puxada/test/session.test.js
           node agent-puxada/test/oor020502.test.js
           node agent-puxada/test/oor-sync.test.js
+          node agent-puxada/test/abc-monthly.test.js
 
       - name: Create ZIPs
         shell: pwsh
