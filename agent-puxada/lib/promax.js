@@ -2255,7 +2255,7 @@ async function exportInventoryCount(job, config, rootDir) {
   if(process.platform!=="win32"||!existingEdge.probe().available)throw new Error("021101_EDGE_NATIVE_UNAVAILABLE");
   const values={warehouse:String(job.warehouse||"1"),depositFrom:String(job.depositFrom||"6"),depositTo:String(job.depositTo||"6"),areaFrom:String(job.areaFrom||"1"),areaTo:String(job.areaTo||"1"),countId:String(job.countId||"6")};
   for(const v of Object.values(values))if(!/^\d{1,4}$/.test(v))throw new Error("Filtro inválido para 02.11.01.");
-  async function action(stage,payload){for(let i=0;i<3;i++){try{return existingEdge.act(stage,payload);}catch(e){if(i===2||!/window-not-foreground/.test(String(e&&e.message||e)))throw e;await sleep(1000);}}}
+  async function action(stage,payload){for(let i=0;i<4;i++){try{return existingEdge.act(stage,payload);}catch(e){const message=String(e&&e.message||e);const retryable=/window-not-foreground|021101-filter-controls-not-found|JANELA_021101_NAO_ENCONTRADA|surface-not-ready|surface-changed/.test(message);if(i===3||!retryable)throw e;await sleep(stage==="filters021101"?1800:1000);}}}
   try{
     let ready=false;try{await action("filters021101",values);ready=true;}catch(e){if(!/window-not-found/.test(String(e&&e.message||e)))throw e;}
     if(!ready){await action("shortcut021101");await sleep(1800);await action("filters021101",values);}
