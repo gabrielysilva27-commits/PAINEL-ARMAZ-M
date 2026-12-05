@@ -579,7 +579,12 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
       name.find(L"conciliação da contagem") != std::wstring::npos ||
       name.find(L"02.11.01") != std::wstring::npos;
   const bool documentMatch = !titleMatch && Has021101PromaxDocument(hwnd);
-  if (!titleMatch && !documentMatch) return TRUE;
+  // Edge IE-mode may keep the Promax report inside the same foreground
+  // browser window without exposing its report title or pp00100 URL yet.
+  // Let Fill021101 validate the actual controls; this fallback prevents the
+  // agent from stopping immediately after opening the routine.
+  const promaxSurfaceMatch = !titleMatch && !documentMatch && HasPromaxDocumentSurface(hwnd);
+  if (!titleMatch && !documentMatch && !promaxSurfaceMatch) return TRUE;
 
   // Controls are resolved and validated by Fill021101 after this identity
   // check. A matching title never authorizes filling arbitrary controls.
