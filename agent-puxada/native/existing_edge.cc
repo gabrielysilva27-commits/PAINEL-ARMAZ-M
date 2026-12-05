@@ -170,6 +170,8 @@ static BOOL CALLBACK FindPromaxDocumentChild(HWND child, LPARAM raw) {
   }
   return TRUE;
 }
+static bool HasForeground(HWND hwnd);
+
 static bool HasPromaxDocumentSurface(HWND hwnd) {
   // Only the foreground Promax window can host the operator's visible
   // shortcut. Ignore hidden/background Promax windows during 02.11.01 lookup.
