@@ -31,6 +31,35 @@ async function sha256File(filePath) {
   });
 }
 
+async function fetchWithTimeout(url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, Object.assign({}, options || {}, { signal: controller.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function allowedRedirectUrl(response) {
+  const location = response.headers.get("location");
+  if (!location) throw new Error("Redirecionamento de atualização sem destino.");
+  return allowedUrl(new URL(location, response.url).toString());
+}
+
+async function fetchAllowedFile(url) {
+  let current = allowedUrl(url);
+  for (let i = 0; i < 4; i++) {
+    const response = await fetchWithTimeout(current, { redirect: "manual" }, 30000);
+    if (response.status >= 300 && response.status < 400) {
+      current = allowedRedirectUrl(response);
+      continue;
+    }
+    return response;
+  }
+  throw new Error("Redirecionamentos demais ao baixar atualização.");
+}
+
 async function download(file, target, api, version) {
   let buf;
   if (file.source === "api" || !file.url) {
@@ -38,7 +67,7 @@ async function download(file, target, api, version) {
     if (!response || !response.content_base64) throw new Error("Backend não retornou o arquivo " + file.target + ".");
     buf = Buffer.from(response.content_base64, "base64");
   } else {
-    const response = await fetch(allowedUrl(file.url), { redirect: "follow" });
+    const response = await fetchAllowedFile(file.url);
     if (!response.ok) throw new Error("Falha ao baixar atualização: HTTP " + response.status);
     buf = Buffer.from(await response.arrayBuffer());
   }
