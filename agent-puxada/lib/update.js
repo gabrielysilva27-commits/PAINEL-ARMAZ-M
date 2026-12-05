@@ -139,8 +139,14 @@ async function checkForUpdate(api, info, baseDir, log) {
     try {
       const prior = JSON.parse(fs.readFileSync(record, "utf8"));
       if (prior.status === "failed" && prior.version === response.release.version) {
-        await api.updateState({ ...info, updater_version: UPDATER_VERSION, update_status: "failed", update_target_version: prior.version, update_error: prior.error }).catch(() => {});
-        return false;
+        const checked = Date.parse(response.release.published_at || "");
+        const failedAt = Date.parse(prior.failed_at || "");
+        const retryDelayMs = 2 * 60 * 1000;
+        if (!Number.isFinite(checked) || !Number.isFinite(failedAt) || checked <= failedAt || Date.now() - failedAt < retryDelayMs) {
+          await api.updateState({ ...info, updater_version: UPDATER_VERSION, update_status: "failed", update_target_version: prior.version, update_error: prior.error }).catch(() => {});
+          return false;
+        }
+        log("Reavaliando atualização " + prior.version + " após publicação corrigida.");
       }
     } catch (_) {}
   }
