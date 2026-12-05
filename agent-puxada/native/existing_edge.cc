@@ -583,7 +583,7 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   // browser window without exposing its report title or pp00100 URL yet.
   // Let Fill021101 validate the actual controls; this fallback prevents the
   // agent from stopping immediately after opening the routine.
-  const promaxSurfaceMatch = !titleMatch && !documentMatch && HasPromaxDocumentSurface(hwnd);
+  const bool promaxSurfaceMatch = !titleMatch && !documentMatch && HasPromaxDocumentSurface(hwnd);
   if (!titleMatch && !documentMatch && !promaxSurfaceMatch) return TRUE;
 
   // Controls are resolved and validated by Fill021101 after this identity
