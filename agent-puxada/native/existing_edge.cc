@@ -1494,7 +1494,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   // Poll the same window until the complete filter set is accessible.
   // "Voltar" is clicked only when a count-results grid is actually detected;
   // its mere presence is not proof that the browser is on a results page.
-  for (int attempt=0; attempt<40; ++attempt) {
+  for (int attempt=0; attempt<90; ++attempt) {
     controls = Controls(hwnd);
     warehouseLabels=depositLabels=areaLabels=0;
     ruaFieldsFound=0;
@@ -1586,7 +1586,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
       Sleep(700);
       continue;
     }
-    if (attempt < 39) Sleep(400);
+    if (attempt < 89) Sleep(400);
   }
 
   if (!filtersReady) {
@@ -2393,7 +2393,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             if (!FocusWindow(candidate)) continue;
             // The Promax home shortcut can appear asynchronously after the IE-mode tab activates.
             // Retry discovery for the 02.05.01 route only; other reports keep their existing timing.
-            const int shortcutControlAttempts = stage == L"shortcut" ? 12 : 1;
+            const int shortcutControlAttempts = (stage == L"shortcut" || stage == L"shortcut021101" || stage == L"shortcut03023601" || stage == L"shortcut030519") ? 12 : 1;
             bool shortcutOpened = false;
             for (int attempt = 0; attempt < shortcutControlAttempts; ++attempt) {
               const ShortcutControls controls = FindShortcutControls(candidate);
