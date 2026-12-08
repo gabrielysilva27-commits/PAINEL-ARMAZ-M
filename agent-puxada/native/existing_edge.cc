@@ -130,6 +130,10 @@ static void ProbeAccessibility(HWND hwnd, Scan* scan, const std::wstring& window
   if (condition) condition->Release();
   if (root) root->Release();
   automation->Release();
+  if (!renderRoot) {
+    ProbeRenderContext context = {scan, windowIndex, count021101};
+    EnumChildWindows(hwnd, ProbeChromiumRenderChild, reinterpret_cast<LPARAM>(&context));
+  }
 }
 
 static std::wstring ClassName(HWND hwnd) {
@@ -790,10 +794,6 @@ static void AppendControlsFromRoot(HWND source, const RECT& boundary,
   if (condition) condition->Release();
   if (root) root->Release();
   if (automation) automation->Release();
-  if (!renderRoot) {
-    ProbeRenderContext context = {scan, windowIndex, count021101};
-    EnumChildWindows(hwnd, ProbeChromiumRenderChild, reinterpret_cast<LPARAM>(&context));
-  }
 }
 struct ControlsScanContext { RECT boundary; std::vector<VisibleControl>* found; };
 static BOOL CALLBACK AppendIeControls(HWND child, LPARAM raw) {
