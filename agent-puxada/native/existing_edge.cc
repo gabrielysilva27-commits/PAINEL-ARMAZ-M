@@ -18,6 +18,7 @@
 // cookie, credential, or window title is returned to JavaScript.
 struct Surface { bool promax; bool accessible; bool edgeWindow; };
 struct Scan { std::vector<Surface> surfaces; std::vector<std::wstring> layout; std::vector<std::wstring> windows; bool edgeWindow; int reportWindows; int homeWindows; int shortcutControls; int uiaElements; int csvControls; int visualizeControls; int count021101Windows; int countActivePromaxWindows; int countAreaLabels; int countSectorLabels; int countLocalLabels; int countZoneLabels; int countStreetLabels; int countAisleLabels; int countRackLabels; int countAddressLabels; int countWarehouseLabels; int countDepositLabels; int countCountLabels; };
+static bool LooksLike021101Form(HWND hwnd);
 
 static std::wstring NormalizeProbeLabel(const std::wstring& value) {
   std::wstring out;
@@ -387,7 +388,7 @@ static BOOL CALLBACK VisitWindow(HWND hwnd, LPARAM state) {
   const bool countReport = title.find(L"02.11.01") != std::wstring::npos ||
       title.find(L"conciliacao da contagem") != std::wstring::npos ||
       title.find(L"conciliação da contagem") != std::wstring::npos ||
-      Has021101PromaxDocument(hwnd);
+      Has021101PromaxDocument(hwnd) || LooksLike021101Form(hwnd);
   if (countReport) {
     ++scan->count021101Windows;
     ProbeAccessibility(hwnd, scan, L"Q" + std::to_wstring(scan->count021101Windows), true);
@@ -599,26 +600,25 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
       name.find(L"conciliação da contagem") != std::wstring::npos ||
       name.find(L"02.11.01") != std::wstring::npos;
   const bool documentMatch = !titleMatch && Has021101PromaxDocument(hwnd);
+  // Prefer a form structurally identified through UIA/MSAA over the generic
+  // Promax home tab. This avoids selecting the browser shell when the report
+  // opens in another tab but Edge keeps the same top-level frame title.
+  const bool formMatch = !titleMatch && !documentMatch && LooksLike021101Form(hwnd);
 
-  // In normal Chromium Edge the frame title can remain "PromaxWeb" after the
-  // report shortcut opens a new tab. Use the same tab signal as the Promax
-  // home-window detector instead of requiring a legacy Internet Explorer
-  // document surface. The report form is still strictly validated in
-  // Fill021101 before any field is changed or an export is triggered.
   bool automated = false;
   bool hasPromaxTab = false;
   int tabItems = 0;
   if (chromiumWindow)
     InspectEdgeWindowCached(hwnd, &automated, &tabItems, &hasPromaxTab);
-  const bool genericPromaxTab = chromiumWindow &&
+  const bool genericPromaxTab = !formMatch && chromiumWindow &&
       (name.find(L"promaxweb") != std::wstring::npos || hasPromaxTab);
-  const bool promaxDocument = !titleMatch && !documentMatch && !genericPromaxTab &&
-      HasPromaxDocumentSurface(hwnd);
-  const bool promaxSurfaceMatch = genericPromaxTab || promaxDocument;
+  const bool promaxDocument = !titleMatch && !documentMatch && !formMatch &&
+      !genericPromaxTab && HasPromaxDocumentSurface(hwnd);
+  const bool promaxSurfaceMatch = formMatch || genericPromaxTab || promaxDocument;
   if (!titleMatch && !documentMatch && !promaxSurfaceMatch) return TRUE;
-  if (automated && !titleMatch && !documentMatch) return TRUE;
+  if (automated && !titleMatch && !documentMatch && !formMatch) return TRUE;
 
-  int score = titleMatch ? 300 : documentMatch ? 200 : genericPromaxTab ? 150 : 100;
+  int score = formMatch ? 400 : titleMatch ? 300 : documentMatch ? 200 : genericPromaxTab ? 150 : 100;
   if (HasForeground(hwnd)) score += 50;
   if (IsWindowEnabled(hwnd)) score += 10;
   Find021101WindowState* state = reinterpret_cast<Find021101WindowState*>(raw);
@@ -810,6 +810,7 @@ static BOOL CALLBACK AppendIeControls(HWND child, LPARAM raw) {
   if (ClassName(child) != L"Internet Explorer_Server") return TRUE;
   ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
   AppendControlsFromRoot(child, context->boundary, context->found);
+  AppendMsaaControlsFromWindow(child,context->boundary,context->found);
   return TRUE;
 }
 static BOOL CALLBACK AppendChromiumRenderControls(HWND child, LPARAM raw) {
@@ -817,6 +818,86 @@ static BOOL CALLBACK AppendChromiumRenderControls(HWND child, LPARAM raw) {
   ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
   AppendControlsFromRoot(child, context->boundary, context->found);
   return TRUE;
+}
+
+// IE mode often exposes old Promax HTML controls through MSAA even when UIA
+// returns only the browser chrome. Enumerate the actual Internet Explorer_Server
+// accessibility tree and normalize its roles into the same control model.
+static CONTROLTYPEID ControlTypeForMsaaRole(long role) {
+  switch (role) {
+    case ROLE_SYSTEM_TEXT: return UIA_EditControlTypeId;
+    case ROLE_SYSTEM_COMBOBOX: return UIA_ComboBoxControlTypeId;
+    case ROLE_SYSTEM_PUSHBUTTON: return UIA_ButtonControlTypeId;
+    case ROLE_SYSTEM_CHECKBUTTON: return UIA_CheckBoxControlTypeId;
+    case ROLE_SYSTEM_RADIOBUTTON: return UIA_RadioButtonControlTypeId;
+    case ROLE_SYSTEM_LINK: return UIA_HyperlinkControlTypeId;
+    case ROLE_SYSTEM_STATICTEXT: return UIA_TextControlTypeId;
+    default: return 0;
+  }
+}
+static void AppendUniqueControl(const VisibleControl& value,
+    std::vector<VisibleControl>* found) {
+  const bool duplicate=std::any_of(found->begin(),found->end(),
+      [&](const VisibleControl& prior) {
+        return prior.rect.left==value.rect.left && prior.rect.top==value.rect.top &&
+          prior.rect.right==value.rect.right && prior.rect.bottom==value.rect.bottom &&
+          prior.type==value.type && prior.name==value.name;
+      });
+  if(!duplicate) found->push_back(value);
+}
+static void AppendMsaaChildren(IAccessible* accessible,const RECT& boundary,
+    std::vector<VisibleControl>* found,int depth,size_t* visited) {
+  if(!accessible||depth>12||!*visited<0) return;
+  long childCount=0;
+  if(FAILED(accessible->get_accChildCount(&childCount))||childCount<=0) return;
+  for(long index=1;index<=childCount && *visited<2500;++index) {
+    ++(*visited);
+    VARIANT child; VariantInit(&child); child.vt=VT_I4; child.lVal=index;
+    VARIANT role; VariantInit(&role);
+    long roleId=0;
+    if(SUCCEEDED(accessible->get_accRole(child,&role))&&role.vt==VT_I4)
+      roleId=role.lVal;
+    VariantClear(&role);
+
+    CONTROLTYPEID type=ControlTypeForMsaaRole(roleId);
+    if(type) {
+      long left=0,top=0,width=0,height=0;
+      BSTR rawName=nullptr;
+      std::wstring name;
+      if(SUCCEEDED(accessible->get_accName(child,&rawName))&&rawName)
+        name.assign(rawName,SysStringLen(rawName));
+      if(rawName) SysFreeString(rawName);
+      if(SUCCEEDED(accessible->accLocation(&left,&top,&width,&height,child))&&
+          width>2&&height>2&&left>=boundary.left&&top>=boundary.top&&
+          left+width<=boundary.right&&top+height<=boundary.bottom) {
+        RECT rect={left,top,left+width,top+height};
+        std::transform(name.begin(),name.end(),name.begin(),towlower);
+        AppendUniqueControl({type,name,rect,roleId},found);
+      }
+    }
+
+    IDispatch* dispatch=nullptr;
+    if(SUCCEEDED(accessible->get_accChild(child,&dispatch))&&dispatch) {
+      IAccessible* nested=nullptr;
+      if(SUCCEEDED(dispatch->QueryInterface(IID_IAccessible,
+          reinterpret_cast<void**>(&nested)))&&nested) {
+        AppendMsaaChildren(nested,boundary,found,depth+1,visited);
+        nested->Release();
+      }
+      dispatch->Release();
+    }
+    VariantClear(&child);
+  }
+}
+static void AppendMsaaControlsFromWindow(HWND child,const RECT& boundary,
+    std::vector<VisibleControl>* found) {
+  if(ClassName(child)!=L"Internet Explorer_Server") return;
+  IAccessible* accessible=nullptr;
+  if(FAILED(AccessibleObjectFromWindow(child,OBJID_CLIENT,IID_IAccessible,
+      reinterpret_cast<void**>(&accessible)))||!accessible) return;
+  size_t visited=0;
+  AppendMsaaChildren(accessible,boundary,found,0,&visited);
+  accessible->Release();
 }
 static std::vector<VisibleControl> Controls(HWND hwnd) {
   std::vector<VisibleControl> found;
@@ -1108,6 +1189,17 @@ static std::wstring Read031120Value(const VisibleControl& control) {
   }
   if (element) element->Release();
   if (automation) automation->Release();
+  if(value.empty()) {
+    IAccessible* legacy=nullptr; VARIANT child; VariantInit(&child);
+    if(SUCCEEDED(AccessibleObjectFromPoint(point,&legacy,&child))&&legacy) {
+      BSTR raw=nullptr;
+      if(SUCCEEDED(legacy->get_accValue(child,&raw))&&raw)
+        value.assign(raw,SysStringLen(raw));
+      if(raw) SysFreeString(raw);
+      legacy->Release();
+    }
+    VariantClear(&child);
+  }
   return value;
 }
 static bool Fill031120Control(const VisibleControl& control, const std::wstring& value) {
@@ -1124,6 +1216,31 @@ static bool Fill031120Control(const VisibleControl& control, const std::wstring&
     if (Read031120Value(control) == value) return true;
   }
   return false;
+}
+static bool ReadMsaaOptionState(const VisibleControl& control,bool* selected) {
+  if(!selected) return false;
+  POINT point={(control.rect.left+control.rect.right)/2,
+               (control.rect.top+control.rect.bottom)/2};
+  IAccessible* accessible=nullptr; VARIANT child; VariantInit(&child);
+  if(FAILED(AccessibleObjectFromPoint(point,&accessible,&child))||!accessible) {
+    VariantClear(&child); return false;
+  }
+  VARIANT role; VariantInit(&role); long roleId=0;
+  bool ok=false;
+  if(SUCCEEDED(accessible->get_accRole(child,&role))&&role.vt==VT_I4) {
+    roleId=role.lVal;
+    if(roleId==ROLE_SYSTEM_CHECKBUTTON||roleId==ROLE_SYSTEM_RADIOBUTTON) {
+      VARIANT state; VariantInit(&state);
+      if(SUCCEEDED(accessible->get_accState(child,&state))&&state.vt==VT_I4) {
+        *selected=(state.lVal&STATE_SYSTEM_CHECKED)!=0 ||
+          (roleId==ROLE_SYSTEM_RADIOBUTTON&&(state.lVal&STATE_SYSTEM_SELECTED)!=0);
+        ok=true;
+      }
+      VariantClear(&state);
+    }
+  }
+  VariantClear(&role); VariantClear(&child); accessible->Release();
+  return ok;
 }
 static bool SelectOCPOption(HWND hwnd, const VisibleControl& control, bool selected) {
   IUIAutomation* automation=nullptr; IUIAutomationElement* element=nullptr;
@@ -1199,6 +1316,14 @@ static bool SelectOCPOption(HWND hwnd, const VisibleControl& control, bool selec
       VariantClear(&state);
     }
   }
+  if(!ok) {
+    bool current=false;
+    if(ReadMsaaOptionState(control,&current)) {
+      if(current!=selected) { ClickControl(control); Sleep(150); }
+      bool verify=false;
+      ok=ReadMsaaOptionState(control,&verify)&&verify==selected;
+    }
+  }
   if(elements) elements->Release();
   if(condition) condition->Release();
   if(root) root->Release();
@@ -1268,6 +1393,7 @@ static bool ReadOCPOptionState(HWND hwnd, const VisibleControl& control, bool* s
       VariantClear(&state);
     }
   }
+  if(!readable) readable=ReadMsaaOptionState(control,selected);
   if(elements) elements->Release();
   if(condition) condition->Release();
   if(root) root->Release();
