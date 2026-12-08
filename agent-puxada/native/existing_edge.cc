@@ -806,6 +806,8 @@ static void AppendControlsFromRoot(HWND source, const RECT& boundary,
   if (automation) automation->Release();
 }
 struct ControlsScanContext { RECT boundary; std::vector<VisibleControl>* found; };
+static void AppendMsaaControlsFromWindow(HWND child,const RECT& boundary,
+    std::vector<VisibleControl>* found);
 static BOOL CALLBACK AppendIeControls(HWND child, LPARAM raw) {
   if (ClassName(child) != L"Internet Explorer_Server") return TRUE;
   ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
