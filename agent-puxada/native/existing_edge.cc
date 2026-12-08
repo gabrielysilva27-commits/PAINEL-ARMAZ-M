@@ -1513,8 +1513,9 @@ static std::vector<VisibleControl> FieldsFor021101PairAbove(
   };
 
   const int lowerY = (centerY(lowerPair[0]) + centerY(lowerPair[1])) / 2;
-  const int tolerance = std::max(36, std::min(90,
-      (lowerPair[0].rect.right-lowerPair[0].rect.left)/2 + 18));
+  const int referenceWidth = static_cast<int>(
+      lowerPair[0].rect.right-lowerPair[0].rect.left);
+  const int tolerance = std::max(36, std::min(90, referenceWidth/2 + 18));
   struct Row {
     int y = 0;
     std::vector<VisibleControl> fields;
