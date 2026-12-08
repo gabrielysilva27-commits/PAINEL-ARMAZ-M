@@ -1632,6 +1632,72 @@ static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
   return best;
 }
 
+// If the form exposes one Area endpoint through a single "Endereço"
+// caption, use that exact editable control as an anchor and find only its
+// opposite endpoint in the other Initial/Final column on the same row.
+static std::vector<VisibleControl> FieldsFor021101AreaByAddressAnchor(
+    const std::vector<VisibleControl>& controls,
+    const std::vector<VisibleControl>& deposit,
+    const std::vector<VisibleControl>& addressFields,
+    const RECT& window) {
+  if (deposit.size()!=2 || addressFields.size()!=1 ||
+      !Is021101Input(addressFields[0])) return {};
+
+  auto centerX=[](const VisibleControl& c) {
+    return (c.rect.left+c.rect.right)/2;
+  };
+  auto centerY=[](const VisibleControl& c) {
+    return (c.rect.top+c.rect.bottom)/2;
+  };
+  auto sameRect=[](const VisibleControl& a,const VisibleControl& b) {
+    return a.rect.left==b.rect.left && a.rect.top==b.rect.top &&
+      a.rect.right==b.rect.right && a.rect.bottom==b.rect.bottom;
+  };
+
+  const VisibleControl& anchor=addressFields[0];
+  const int anchorY=centerY(anchor);
+  const int depositY=(centerY(deposit[0])+centerY(deposit[1]))/2;
+  if(anchor.rect.left<window.left || anchor.rect.right>window.right ||
+      anchor.rect.top<window.top || anchor.rect.bottom>window.bottom ||
+      anchorY<=depositY+8 || anchorY>depositY+210) return {};
+
+  const int anchorDx0=std::abs(centerX(anchor)-centerX(deposit[0]));
+  const int anchorDx1=std::abs(centerX(anchor)-centerX(deposit[1]));
+  const int columnTolerance=125;
+  const bool anchorLeft=anchorDx0<=columnTolerance && anchorDx0+18<anchorDx1;
+  const bool anchorRight=anchorDx1<=columnTolerance && anchorDx1+18<anchorDx0;
+  if(anchorLeft==anchorRight) return {};
+
+  const VisibleControl& oppositeColumn=anchorLeft?deposit[1]:deposit[0];
+  const int expectedWidth=oppositeColumn.rect.right-oppositeColumn.rect.left;
+  struct Candidate { int score; VisibleControl control; };
+  std::vector<Candidate> candidates;
+  for(const auto& c:controls) {
+    if(!Is021101Input(c) || sameRect(c,anchor) ||
+        c.rect.left<window.left || c.rect.right>window.right ||
+        c.rect.top<window.top || c.rect.bottom>window.bottom) continue;
+    const int dx=std::abs(centerX(c)-centerX(oppositeColumn));
+    const int dy=std::abs(centerY(c)-anchorY);
+    const int width=static_cast<int>(c.rect.right-c.rect.left);
+    if(dx>columnTolerance || dy>26 || width<25 ||
+        std::abs(width-expectedWidth)>std::max(35,expectedWidth/2)) continue;
+    candidates.push_back({dx+dy*3+std::abs(width-expectedWidth)/2,c});
+  }
+  std::sort(candidates.begin(),candidates.end(),
+      [](const Candidate& a,const Candidate& b){return a.score<b.score;});
+  std::vector<Candidate> unique;
+  for(const auto& candidate:candidates) {
+    const bool duplicate=std::any_of(unique.begin(),unique.end(),
+        [&](const Candidate& prior){return sameRect(prior.control,candidate.control);});
+    if(!duplicate) unique.push_back(candidate);
+  }
+  if(unique.empty()) return {};
+  if(unique.size()>1 && unique[1].score<=unique[0].score+12) return {};
+  std::vector<VisibleControl> result={anchor,unique[0].control};
+  if(centerX(result[0])>centerX(result[1])) std::swap(result[0],result[1]);
+  return result;
+}
+
 // The Deposit labels are sometimes missing from the MSHTML accessibility tree.
 // When that happens, resolve the two Deposit inputs only as the pair immediately
 // above the already-resolved Area Initial/Final pair, in the same two columns.
@@ -1826,7 +1892,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
         // the single Endereço-linked edit must be one of the two controls
         // in the geometrically validated row directly below the Deposit
         // range. The matching opposite endpoint is then resolved by column.
-        const auto geometryArea = FieldsFor021101AreaByGeometry(controls, deposit, window);
+        auto geometryArea = FieldsFor021101AreaByGeometry(controls, deposit, window);
         const auto sameRect = [](const VisibleControl& a, const VisibleControl& b) {
           return a.rect.left == b.rect.left && a.rect.top == b.rect.top &&
               a.rect.right == b.rect.right && a.rect.bottom == b.rect.bottom;
@@ -1835,6 +1901,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
             std::any_of(geometryArea.begin(), geometryArea.end(),
                 [&](const VisibleControl& field) { return sameRect(field, addressFields[0]); });
         if (addressAnchorsPair) area = geometryArea;
+        else area = FieldsFor021101AreaByAddressAnchor(controls, deposit, addressFields, window);
       }
     }
     // If Promax omits the Deposit captions, anchor that pair to the exact
