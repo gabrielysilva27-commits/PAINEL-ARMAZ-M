@@ -838,7 +838,7 @@ static bool ClickNamedButton(HWND hwnd, const std::wstring& expected,
   RECT wr = {};
   if (!GetWindowRect(hwnd, &wr)) return false;
   for (const auto& control : Controls(hwnd)) {
-    if (control.type != UIA_ButtonControlTypeId) continue;
+    if (control.type != UIA_ButtonControlTypeId && control.legacyRole != ROLE_SYSTEM_PUSHBUTTON) continue;
     const RECT& r = control.rect;
     if (control.name.find(expected) == std::wstring::npos) continue;
     if (!anyPosition &&
@@ -1294,15 +1294,23 @@ static std::wstring Normalize021101(const std::wstring& value) {
   return out;
 }
 static bool Is021101Input(const VisibleControl& c) {
-  return c.type == UIA_EditControlTypeId || c.type == UIA_ComboBoxControlTypeId;
+  // Promax IE-mode inputs are inconsistently exposed by UI Automation:
+  // some are Edit controls, while others are Custom/Document elements with
+  // MSAA ROLE_SYSTEM_TEXT. Treat both representations as editable fields.
+  return c.type == UIA_EditControlTypeId || c.type == UIA_ComboBoxControlTypeId ||
+      c.legacyRole == ROLE_SYSTEM_TEXT || c.legacyRole == ROLE_SYSTEM_COMBOBOX;
+}
+static bool Is021101Button(const VisibleControl& c) {
+  return c.type == UIA_ButtonControlTypeId || c.legacyRole == ROLE_SYSTEM_PUSHBUTTON;
 }
 static bool Is021101VisualizeAction(const VisibleControl& c) {
   if (Normalize021101(c.name).find(L"visualizar") == std::wstring::npos) return false;
-  return c.type == UIA_ButtonControlTypeId || c.type == UIA_HyperlinkControlTypeId;
+  return Is021101Button(c) || c.type == UIA_HyperlinkControlTypeId ||
+      c.legacyRole == ROLE_SYSTEM_LINK;
 }
 static bool Is021101Label(const VisibleControl& c) {
-  if (Is021101Input(c) || c.type == UIA_ButtonControlTypeId ||
-      c.type == UIA_HyperlinkControlTypeId ||
+  if (Is021101Input(c) || Is021101Button(c) ||
+      c.type == UIA_HyperlinkControlTypeId || c.legacyRole == ROLE_SYSTEM_LINK ||
       c.type == UIA_CheckBoxControlTypeId || c.type == UIA_RadioButtonControlTypeId ||
       c.name.empty()) return false;
   return c.rect.right-c.rect.left <= 700 && c.rect.bottom-c.rect.top <= 90;
@@ -1484,6 +1492,95 @@ static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
   return best;
 }
 
+// The Deposit labels are sometimes missing from the MSHTML accessibility tree.
+// When that happens, resolve the two Deposit inputs only as the pair immediately
+// above the already-resolved Area Initial/Final pair, in the same two columns.
+// Ambiguous rows or competing controls are rejected rather than guessed.
+static std::vector<VisibleControl> FieldsFor021101PairAbove(
+    const std::vector<VisibleControl>& controls,
+    const std::vector<VisibleControl>& lowerPair,
+    const RECT& window) {
+  if (lowerPair.size() != 2) return {};
+  auto centerX = [](const VisibleControl& c) {
+    return (c.rect.left + c.rect.right) / 2;
+  };
+  auto centerY = [](const VisibleControl& c) {
+    return (c.rect.top + c.rect.bottom) / 2;
+  };
+  auto sameRect = [](const VisibleControl& a, const VisibleControl& b) {
+    return a.rect.left == b.rect.left && a.rect.top == b.rect.top &&
+        a.rect.right == b.rect.right && a.rect.bottom == b.rect.bottom;
+  };
+
+  const int lowerY = (centerY(lowerPair[0]) + centerY(lowerPair[1])) / 2;
+  const int tolerance = std::max(36, std::min(90,
+      (lowerPair[0].rect.right-lowerPair[0].rect.left)/2 + 18));
+  struct Row {
+    int y = 0;
+    std::vector<VisibleControl> fields;
+  };
+  std::vector<Row> rows;
+  for (const auto& c : controls) {
+    if (!Is021101Input(c) || sameRect(c, lowerPair[0]) ||
+        sameRect(c, lowerPair[1])) continue;
+    if (c.rect.left < window.left || c.rect.right > window.right ||
+        c.rect.top < window.top || c.rect.bottom > window.bottom) continue;
+    const int y = centerY(c);
+    const int verticalGap = lowerY-y;
+    if (verticalGap < 12 || verticalGap > 110) continue;
+    const int dxLeft = std::abs(centerX(c)-centerX(lowerPair[0]));
+    const int dxRight = std::abs(centerX(c)-centerX(lowerPair[1]));
+    if (std::min(dxLeft,dxRight) > tolerance ||
+        std::abs(dxLeft-dxRight) < 18) continue;
+
+    auto row = std::find_if(rows.begin(), rows.end(),
+        [&](const Row& prior) { return std::abs(prior.y-y) <= 14; });
+    if (row == rows.end()) {
+      rows.push_back({y,{c}});
+    } else {
+      const bool duplicate = std::any_of(row->fields.begin(),row->fields.end(),
+          [&](const VisibleControl& prior) { return sameRect(prior,c); });
+      if (!duplicate) row->fields.push_back(c);
+      row->y = (row->y+y)/2;
+    }
+  }
+
+  int bestScore = 100000000;
+  int secondScore = 100000000;
+  std::vector<VisibleControl> best;
+  for (const auto& row : rows) {
+    const VisibleControl* left = nullptr;
+    const VisibleControl* right = nullptr;
+    int leftScore = 100000, rightScore = 100000;
+    int leftSecond = 100000, rightSecond = 100000;
+    for (const auto& c : row.fields) {
+      const int dxLeft = std::abs(centerX(c)-centerX(lowerPair[0]));
+      const int dxRight = std::abs(centerX(c)-centerX(lowerPair[1]));
+      if (dxLeft <= tolerance && dxLeft+18 < dxRight) {
+        if (dxLeft < leftScore) { leftSecond=leftScore; leftScore=dxLeft; left=&c; }
+        else if (dxLeft < leftSecond) leftSecond=dxLeft;
+      }
+      if (dxRight <= tolerance && dxRight+18 < dxLeft) {
+        if (dxRight < rightScore) { rightSecond=rightScore; rightScore=dxRight; right=&c; }
+        else if (dxRight < rightSecond) rightSecond=dxRight;
+      }
+    }
+    if (!left || !right || sameRect(*left,*right)) continue;
+    if (leftSecond <= leftScore+10 || rightSecond <= rightScore+10) continue;
+    const int score = leftScore+rightScore+std::abs((lowerY-row.y)-35);
+    if (score < bestScore) {
+      secondScore=bestScore;
+      bestScore=score;
+      best={*left,*right};
+    } else if (score < secondScore) {
+      secondScore=score;
+    }
+  }
+  if (best.size()!=2 || secondScore <= bestScore+10) return {};
+  if (centerX(best[0]) > centerX(best[1])) std::swap(best[0],best[1]);
+  return best;
+}
+
 static bool LooksLike021101Form(HWND hwnd) {
   const auto controls = Controls(hwnd);
   bool warehouse = false, deposit = false;
@@ -1500,11 +1597,11 @@ static bool LooksLike021101Form(HWND hwnd) {
     // Count header may have a suffix in Edge's accessible name, but must
     // never match "Recontagem". That column is not the requested identifier.
     if (name.rfind(L"contagem",0)==0 && name.rfind(L"recontagem",0)!=0) count = true;
-    if (c.type == UIA_ButtonControlTypeId && name == L"voltar") back = true;
+    if (Is021101Button(c) && name == L"voltar") back = true;
     if (Is021101VisualizeAction(c)) visualize = true;
     if (Is021101Input(c)) ++inputs;
     if (isCheck(c)) ++checkboxes;
-    if (!Is021101Input(c) && c.type != UIA_ButtonControlTypeId && !isCheck(c) &&
+    if (!Is021101Input(c) && !Is021101Button(c) && !isCheck(c) &&
         !name.empty() && name.size() <= 3 &&
         std::all_of(name.begin(), name.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
       ++numericRows;
@@ -1599,23 +1696,27 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
         if (addressAnchorsPair) area = geometryArea;
       }
     }
+    // If Promax omits the Deposit captions, anchor that pair to the exact
+    // Initial/Final columns of the resolved Area pair shown on the filter form.
+    if (deposit.size() != 2 && warehouse.size() == 1 && area.size() == 2)
+      deposit = FieldsFor021101PairAbove(controls, area, window);
     edits=combos=0;
     bool hasBack=false, hasVisualize=false, hasCountHeader=false;
     int numericRows=0, checkboxes=0;
     const VisibleControl* backButton = nullptr;
     for (const auto& c : controls) {
-      if (c.type == UIA_EditControlTypeId) ++edits;
-      if (c.type == UIA_ComboBoxControlTypeId) ++combos;
+      if (c.type == UIA_EditControlTypeId || c.legacyRole == ROLE_SYSTEM_TEXT) ++edits;
+      if (c.type == UIA_ComboBoxControlTypeId || c.legacyRole == ROLE_SYSTEM_COMBOBOX) ++combos;
       const std::wstring name = Normalize021101(c.name);
-      if (c.type == UIA_ButtonControlTypeId && name == L"voltar") {
+      if (Is021101Button(c) && name == L"voltar") {
         hasBack = true;
         backButton = &c;
       }
       if (Is021101VisualizeAction(c)) hasVisualize = true;
-      if (name == L"contagem" && !Is021101Input(c) && c.type != UIA_ButtonControlTypeId)
+      if (name == L"contagem" && !Is021101Input(c) && !Is021101Button(c))
         hasCountHeader = true;
       if (isCheck(c)) ++checkboxes;
-      if (!Is021101Input(c) && c.type != UIA_ButtonControlTypeId && !isCheck(c) &&
+      if (!Is021101Input(c) && !Is021101Button(c) && !isCheck(c) &&
           !name.empty() && name.size() <= 3 &&
           std::all_of(name.begin(), name.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
         ++numericRows;
@@ -1873,8 +1974,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   controls = Controls(hwnd);
   const VisibleControl* visualize = nullptr;
   for (const auto& c : controls) {
-    if (c.type == UIA_ButtonControlTypeId &&
-        Normalize021101(c.name).find(L"visualizar") != std::wstring::npos &&
+    if (Is021101VisualizeAction(c) &&
         (!visualize || c.rect.top > visualize->rect.top)) visualize = &c;
   }
   if (!visualize) { COUNT021101_ISSUE = L"visualizar-button"; return false; }
@@ -1892,7 +1992,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
     hasBack=hasVisualize=hasCsv=hasPdf=false;
     for(const auto& c:controls) {
       const std::wstring name=Normalize021101(c.name);
-      if(c.type!=UIA_ButtonControlTypeId) continue;
+      if(!Is021101Button(c)) continue;
       if(name==L"voltar") hasBack=true;
       if(name.find(L"visualizar")!=std::wstring::npos) hasVisualize=true;
       if(name.find(L"csv")!=std::wstring::npos) hasCsv=true;
