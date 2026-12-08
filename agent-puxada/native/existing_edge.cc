@@ -565,16 +565,16 @@ static bool HasForeground(HWND hwnd) {
 }
 
 static bool LooksLike021101Form(HWND hwnd);
+struct Find021101WindowState { HWND hwnd = nullptr; int score = -1; };
 static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   if (!IsWindowVisible(hwnd)) return TRUE;
   const std::wstring windowClass = ClassName(hwnd);
   if (windowClass != L"Chrome_WidgetWin_1" && windowClass != L"IEFrame") return TRUE;
-  // Identity-only lookup: the report title or the known IE-mode document
-  // endpoint identifies the target window. UI Automation is deliberately
-  // not queried here because this callback is polled repeatedly while the
-  // report opens, and a slow/stale UIA tree can stall the agent before it
-  // reaches the field-detection stage.
-  if (!HasForeground(hwnd)) return TRUE;
+
+  // Discover the report even when Edge opened its tab in the background.
+  // Focus is applied only after a candidate has been selected; requiring
+  // foreground here created a circular dependency and made reports disappear
+  // from the lookup before FocusWindow had a chance to activate them.
   wchar_t title[512] = {};
   GetWindowTextW(hwnd, title, 512);
   std::wstring name(title);
@@ -584,34 +584,34 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
       name.find(L"conciliação da contagem") != std::wstring::npos ||
       name.find(L"02.11.01") != std::wstring::npos;
   const bool documentMatch = !titleMatch && Has021101PromaxDocument(hwnd);
-  // Edge IE-mode may keep the Promax report inside the same foreground
-  // browser window without exposing its report title or pp00100 URL yet.
-  // Let Fill021101 validate the actual controls; this fallback prevents the
-  // agent from stopping immediately after opening the routine.
+  // A generic Promax surface is only a candidate. Fill021101 performs the
+  // strict form validation (warehouse, deposit, count and Visualizar controls)
+  // before entering any filter or triggering an export.
   const bool promaxSurfaceMatch = !titleMatch && !documentMatch && HasPromaxDocumentSurface(hwnd);
   if (!titleMatch && !documentMatch && !promaxSurfaceMatch) return TRUE;
 
-  // Controls are resolved and validated by Fill021101 after this identity
-  // check. A matching title never authorizes filling arbitrary controls.
-  *reinterpret_cast<HWND*>(raw) = hwnd;
-  return FALSE;
+  int score = titleMatch ? 300 : documentMatch ? 200 : 100;
+  if (HasForeground(hwnd)) score += 50;
+  if (IsWindowEnabled(hwnd)) score += 10;
+  Find021101WindowState* state = reinterpret_cast<Find021101WindowState*>(raw);
+  if (score > state->score) {
+    state->hwnd = hwnd;
+    state->score = score;
+  }
+  return TRUE;
 }
 static HWND WaitFor021101Window(int attempts) {
-  HWND previous=nullptr;
-  for (int i=0; i<attempts; ++i) {
-    HWND report=nullptr;
-    EnumWindows(Find021101Window,reinterpret_cast<LPARAM>(&report));
-    if(report && report==previous) return report;
-    previous=report;
-    if(i+1<attempts) Sleep(250);
+  HWND previous = nullptr;
+  for (int i = 0; i < attempts; ++i) {
+    Find021101WindowState state;
+    EnumWindows(Find021101Window, reinterpret_cast<LPARAM>(&state));
+    if (state.hwnd && state.hwnd == previous) return state.hwnd;
+    previous = state.hwnd;
+    if (i + 1 < attempts) Sleep(250);
   }
   return nullptr;
 }
 
-// Windows normally blocks a background process from stealing focus. The agent
-// only reaches this point after the workstation has been idle for 30 seconds,
-// so temporarily join the input queues of the foreground/browser threads,
-// bring the Promax window to the top, then immediately detach again.
 static bool FocusWindow(HWND hwnd) {
   if (!hwnd || !IsWindow(hwnd)) return false;
 
