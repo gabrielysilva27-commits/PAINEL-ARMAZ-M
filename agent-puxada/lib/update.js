@@ -16,7 +16,7 @@ function safeTarget(value) {
 function allowedUrl(value) {
   const u = new URL(String(value || ""));
   if (u.protocol !== "https:") throw new Error("Atualização exige HTTPS.");
-  const allowed = ["raw.githubusercontent.com", "github.com", "objects.githubusercontent.com"];
+  const allowed = ["raw.githubusercontent.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
   if (!allowed.includes(u.hostname)) throw new Error("Origem de atualização não autorizada: " + u.hostname);
   return u.toString();
 }
