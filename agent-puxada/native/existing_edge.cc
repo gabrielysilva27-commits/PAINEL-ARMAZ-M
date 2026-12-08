@@ -42,7 +42,21 @@ static bool IsProbeStaticLabelType(CONTROLTYPEID type) {
       type != UIA_RadioButtonControlTypeId;
 }
 
-static void ProbeAccessibility(HWND hwnd, Scan* scan, const std::wstring& windowIndex, bool count021101 = false) {
+static std::wstring ClassName(HWND hwnd);
+static void ProbeAccessibility(HWND hwnd, Scan* scan, const std::wstring& windowIndex,
+    bool count021101, bool renderRoot);
+struct ProbeRenderContext { Scan* scan; std::wstring windowIndex; bool count021101; };
+static BOOL CALLBACK ProbeChromiumRenderChild(HWND child, LPARAM raw) {
+  if (ClassName(child) != L"Chrome_RenderWidgetHostHWND") return TRUE;
+  ProbeRenderContext* context = reinterpret_cast<ProbeRenderContext*>(raw);
+  // Chromium keeps the web page's accessibility tree under its render-host
+  // child, not always under the top-level Edge window. Inspect that root too.
+  ProbeAccessibility(child, context->scan, context->windowIndex,
+      context->count021101, true);
+  return TRUE;
+}
+static void ProbeAccessibility(HWND hwnd, Scan* scan, const std::wstring& windowIndex,
+    bool count021101 = false, bool renderRoot = false) {
   RECT windowRect = {};
   GetWindowRect(hwnd, &windowRect);
   IUIAutomation* automation = nullptr;
@@ -776,10 +790,20 @@ static void AppendControlsFromRoot(HWND source, const RECT& boundary,
   if (condition) condition->Release();
   if (root) root->Release();
   if (automation) automation->Release();
+  if (!renderRoot) {
+    ProbeRenderContext context = {scan, windowIndex, count021101};
+    EnumChildWindows(hwnd, ProbeChromiumRenderChild, reinterpret_cast<LPARAM>(&context));
+  }
 }
 struct ControlsScanContext { RECT boundary; std::vector<VisibleControl>* found; };
 static BOOL CALLBACK AppendIeControls(HWND child, LPARAM raw) {
   if (ClassName(child) != L"Internet Explorer_Server") return TRUE;
+  ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
+  AppendControlsFromRoot(child, context->boundary, context->found);
+  return TRUE;
+}
+static BOOL CALLBACK AppendChromiumRenderControls(HWND child, LPARAM raw) {
+  if (ClassName(child) != L"Chrome_RenderWidgetHostHWND") return TRUE;
   ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
   AppendControlsFromRoot(child, context->boundary, context->found);
   return TRUE;
@@ -793,6 +817,10 @@ static std::vector<VisibleControl> Controls(HWND hwnd) {
   // Internet Explorer_Server child itself is the UI Automation root.
   ControlsScanContext context = {boundary, &found};
   EnumChildWindows(hwnd, AppendIeControls, reinterpret_cast<LPARAM>(&context));
+  // Chromium's rendered page may be exposed only when UI Automation is
+  // rooted at Chrome_RenderWidgetHostHWND. Include those controls alongside
+  // the Edge frame and legacy IE-mode surfaces.
+  EnumChildWindows(hwnd, AppendChromiumRenderControls, reinterpret_cast<LPARAM>(&context));
   return found;
 }
 static bool ClickNamedButton(HWND hwnd, const std::wstring& expected,
