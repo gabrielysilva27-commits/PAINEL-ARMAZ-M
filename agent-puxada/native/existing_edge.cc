@@ -819,6 +819,7 @@ static BOOL CALLBACK AppendChromiumRenderControls(HWND child, LPARAM raw) {
   if (ClassName(child) != L"Chrome_RenderWidgetHostHWND") return TRUE;
   ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
   AppendControlsFromRoot(child, context->boundary, context->found);
+  AppendMsaaControlsFromWindow(child,context->boundary,context->found);
   return TRUE;
 }
 
@@ -849,10 +850,10 @@ static void AppendUniqueControl(const VisibleControl& value,
 }
 static void AppendMsaaChildren(IAccessible* accessible,const RECT& boundary,
     std::vector<VisibleControl>* found,int depth,size_t* visited) {
-  if(!accessible||depth>12||*visited>=2500) return;
+  if(!accessible||depth>10||*visited>=1200) return;
   long childCount=0;
   if(FAILED(accessible->get_accChildCount(&childCount))||childCount<=0) return;
-  for(long index=1;index<=childCount && *visited<2500;++index) {
+  for(long index=1;index<=childCount && *visited<1200;++index) {
     ++(*visited);
     VARIANT child; VariantInit(&child); child.vt=VT_I4; child.lVal=index;
     VARIANT role; VariantInit(&role);
@@ -893,7 +894,8 @@ static void AppendMsaaChildren(IAccessible* accessible,const RECT& boundary,
 }
 static void AppendMsaaControlsFromWindow(HWND child,const RECT& boundary,
     std::vector<VisibleControl>* found) {
-  if(ClassName(child)!=L"Internet Explorer_Server") return;
+  const std::wstring cls=ClassName(child);
+  if(cls!=L"Internet Explorer_Server" && cls!=L"Chrome_RenderWidgetHostHWND") return;
   IAccessible* accessible=nullptr;
   if(FAILED(AccessibleObjectFromWindow(child,OBJID_CLIENT,IID_IAccessible,
       reinterpret_cast<void**>(&accessible)))||!accessible) return;
@@ -1768,7 +1770,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   // Poll the same window until the complete filter set is accessible.
   // "Voltar" is clicked only when a count-results grid is actually detected;
   // its mere presence is not proof that the browser is on a results page.
-  for (int attempt=0; attempt<90; ++attempt) {
+  for (int attempt=0; attempt<24; ++attempt) {
     controls = Controls(hwnd);
     warehouseLabels=depositLabels=areaLabels=0;
     ruaFieldsFound=0;
@@ -1864,7 +1866,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
       Sleep(700);
       continue;
     }
-    if (attempt < 89) Sleep(400);
+    if (attempt < 23) Sleep(250);
   }
 
   if (!filtersReady) {
