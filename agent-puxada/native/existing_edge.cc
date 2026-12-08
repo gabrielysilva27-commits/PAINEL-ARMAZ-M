@@ -587,12 +587,9 @@ struct Find021101WindowState { HWND hwnd = nullptr; int score = -1; };
 static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   if (!IsWindowVisible(hwnd)) return TRUE;
   const std::wstring windowClass = ClassName(hwnd);
-  if (windowClass != L"Chrome_WidgetWin_1" && windowClass != L"IEFrame") return TRUE;
+  const bool chromiumWindow = windowClass == L"Chrome_WidgetWin_1";
+  if (!chromiumWindow && windowClass != L"IEFrame") return TRUE;
 
-  // Discover the report even when Edge opened its tab in the background.
-  // Focus is applied only after a candidate has been selected; requiring
-  // foreground here created a circular dependency and made reports disappear
-  // from the lookup before FocusWindow had a chance to activate them.
   wchar_t title[512] = {};
   GetWindowTextW(hwnd, title, 512);
   std::wstring name(title);
@@ -602,13 +599,26 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
       name.find(L"conciliação da contagem") != std::wstring::npos ||
       name.find(L"02.11.01") != std::wstring::npos;
   const bool documentMatch = !titleMatch && Has021101PromaxDocument(hwnd);
-  // A generic Promax surface is only a candidate. Fill021101 performs the
-  // strict form validation (warehouse, deposit, count and Visualizar controls)
-  // before entering any filter or triggering an export.
-  const bool promaxSurfaceMatch = !titleMatch && !documentMatch && HasPromaxDocumentSurface(hwnd);
-  if (!titleMatch && !documentMatch && !promaxSurfaceMatch) return TRUE;
 
-  int score = titleMatch ? 300 : documentMatch ? 200 : 100;
+  // In normal Chromium Edge the frame title can remain "PromaxWeb" after the
+  // report shortcut opens a new tab. Use the same tab signal as the Promax
+  // home-window detector instead of requiring a legacy Internet Explorer
+  // document surface. The report form is still strictly validated in
+  // Fill021101 before any field is changed or an export is triggered.
+  bool automated = false;
+  bool hasPromaxTab = false;
+  int tabItems = 0;
+  if (chromiumWindow)
+    InspectEdgeWindowCached(hwnd, &automated, &tabItems, &hasPromaxTab);
+  const bool genericPromaxTab = chromiumWindow &&
+      (name.find(L"promaxweb") != std::wstring::npos || hasPromaxTab);
+  const bool promaxDocument = !titleMatch && !documentMatch && !genericPromaxTab &&
+      HasPromaxDocumentSurface(hwnd);
+  const bool promaxSurfaceMatch = genericPromaxTab || promaxDocument;
+  if (!titleMatch && !documentMatch && !promaxSurfaceMatch) return TRUE;
+  if (automated && !titleMatch && !documentMatch) return TRUE;
+
+  int score = titleMatch ? 300 : documentMatch ? 200 : genericPromaxTab ? 150 : 100;
   if (HasForeground(hwnd)) score += 50;
   if (IsWindowEnabled(hwnd)) score += 10;
   Find021101WindowState* state = reinterpret_cast<Find021101WindowState*>(raw);
