@@ -2253,7 +2253,8 @@ async function saveInventoryCountFormat(format, rootDir) {
 }
 async function exportInventoryCount(job, config, rootDir) {
   if(process.platform!=="win32"||!existingEdge.probe().available)throw new Error("021101_EDGE_NATIVE_UNAVAILABLE");
-  const values={warehouse:String(job.warehouse||"1"),depositFrom:String(job.depositFrom||"6"),depositTo:String(job.depositTo||"6"),areaFrom:String(job.areaFrom||"1"),areaTo:String(job.areaTo||"1"),countId:String(job.countId||"6")};
+  const twoDigits=value=>String(value).padStart(2,"0");
+  const values={warehouse:String(job.warehouse||"1"),depositFrom:twoDigits(job.depositFrom||"6"),depositTo:twoDigits(job.depositTo||"6"),areaFrom:twoDigits(job.areaFrom||"1"),areaTo:twoDigits(job.areaTo||"1"),countId:String(job.countId||"6")};
   for(const v of Object.values(values))if(!/^\d{1,4}$/.test(v))throw new Error("Filtro inválido para 02.11.01.");
   async function action(stage,payload){for(let i=0;i<4;i++){try{return existingEdge.act(stage,payload);}catch(e){const message=String(e&&e.message||e);const retryable=/window-not-foreground|021101-filter-controls-not-found|JANELA_021101_NAO_ENCONTRADA|surface-not-ready|surface-changed/.test(message);if(i===3||!retryable)throw e;await sleep(stage==="filters021101"?1800:1000);}}}
   try{
