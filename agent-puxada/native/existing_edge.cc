@@ -847,7 +847,7 @@ static void AppendUniqueControl(const VisibleControl& value,
 }
 static void AppendMsaaChildren(IAccessible* accessible,const RECT& boundary,
     std::vector<VisibleControl>* found,int depth,size_t* visited) {
-  if(!accessible||depth>12||!*visited<0) return;
+  if(!accessible||depth>12||*visited>=2500) return;
   long childCount=0;
   if(FAILED(accessible->get_accChildCount(&childCount))||childCount<=0) return;
   for(long index=1;index<=childCount && *visited<2500;++index) {
