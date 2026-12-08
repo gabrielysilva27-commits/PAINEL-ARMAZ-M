@@ -2521,7 +2521,8 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       RECT r = {};
       if (!target.hwnd || !GetWindowRect(target.hwnd, &r)) result = L"window-not-found";
       else {
-        if(stage==L"close030519"||stage==L"close03023601"||stage==L"close021101"){PostMessageW(target.hwnd,WM_CLOSE,0,0);result=L"ok";}
+        if(stage==L"close021101"){result=L"close-disabled";}
+        else if(stage==L"close030519"||stage==L"close03023601"){PostMessageW(target.hwnd,WM_CLOSE,0,0);result=L"ok";}
         else if (!FocusWindow(target.hwnd)) {
           result=L"window-not-foreground";
           if(ocpStage)result+=L":exists="+std::to_wstring(IsWindow(target.hwnd)?1:0)+L":enabled="+std::to_wstring(IsWindowEnabled(target.hwnd)?1:0)+L":popup="+std::to_wstring(GetLastActivePopup(target.hwnd)!=target.hwnd?1:0);
