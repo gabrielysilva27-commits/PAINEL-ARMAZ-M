@@ -2256,7 +2256,10 @@ async function exportInventoryCount(job, config, rootDir) {
   const twoDigits=value=>String(value).padStart(2,"0");
   const values={warehouse:String(job.warehouse||"1"),depositFrom:twoDigits(job.depositFrom||"6"),depositTo:twoDigits(job.depositTo||"6"),areaFrom:twoDigits(job.areaFrom||"1"),areaTo:twoDigits(job.areaTo||"1"),countId:String(job.countId||"6")};
   for(const v of Object.values(values))if(!/^\d{1,4}$/.test(v))throw new Error("Filtro inválido para 02.11.01.");
-  async function action(stage,payload){for(let i=0;i<4;i++){try{return existingEdge.act(stage,payload);}catch(e){const message=String(e&&e.message||e);const retryable=/window-not-foreground|021101-filter-controls-not-found|JANELA_021101_NAO_ENCONTRADA|surface-not-ready|surface-changed/.test(message);if(i===3||!retryable)throw e;await sleep(stage==="filters021101"?1800:1000);}}}
+  async function action(stage,payload){for(let i=0;i<4;i++){try{return existingEdge.act(stage,payload);}catch(e){const message=String(e&&e.message||e);// A missing/ambiguous filter map is a deterministic diagnostic, not a transient
+      // condition. Do not repeat the full MSAA scan four times and leave the
+      // agent without heartbeats. Retry only while Edge is changing/focusing tabs.
+      const retryable=/window-not-foreground|JANELA_021101_NAO_ENCONTRADA|surface-not-ready|surface-changed/.test(message);if(i===3||!retryable)throw e;await sleep(stage==="filters021101"?1800:1000);}}}
   // Promax reports run inside the main Edge window. Never send WM_CLOSE
   // after an attempt: that closes the user's entire browser, not just the
   // report. Leave the report/window open on both success and failure.
