@@ -584,9 +584,14 @@ static bool HasForeground(HWND hwnd) {
 }
 
 static bool LooksLike021101Form(HWND hwnd);
-struct Find021101WindowState { HWND hwnd = nullptr; int score = -1; };
+struct Find021101WindowState {
+  HWND hwnd = nullptr;
+  int score = -1;
+  bool requireReport = false;
+};
 static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   if (!IsWindowVisible(hwnd)) return TRUE;
+  Find021101WindowState* state = reinterpret_cast<Find021101WindowState*>(raw);
   const std::wstring windowClass = ClassName(hwnd);
   const bool chromiumWindow = windowClass == L"Chrome_WidgetWin_1";
   if (!chromiumWindow && windowClass != L"IEFrame") return TRUE;
@@ -604,13 +609,18 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   // Promax home tab. This avoids selecting the browser shell when the report
   // opens in another tab but Edge keeps the same top-level frame title.
   const bool formMatch = !titleMatch && !documentMatch && LooksLike021101Form(hwnd);
+  // A generic PromaxWeb home tab is a valid shortcut-entry target, but it is
+  // never a valid report target. When requireReport is set, demand direct
+  // evidence that the 02.11.01 report/document/form has actually opened.
+  if (state->requireReport && !titleMatch && !documentMatch && !formMatch)
+    return TRUE;
 
   bool automated = false;
   bool hasPromaxTab = false;
   int tabItems = 0;
   if (chromiumWindow)
     InspectEdgeWindowCached(hwnd, &automated, &tabItems, &hasPromaxTab);
-  const bool genericPromaxTab = !formMatch && chromiumWindow &&
+  const bool genericPromaxTab = !state->requireReport && !formMatch && chromiumWindow &&
       (name.find(L"promaxweb") != std::wstring::npos || hasPromaxTab);
   const bool promaxDocument = !titleMatch && !documentMatch && !formMatch &&
       !genericPromaxTab && HasPromaxDocumentSurface(hwnd);
@@ -621,17 +631,17 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   int score = formMatch ? 400 : titleMatch ? 300 : documentMatch ? 200 : genericPromaxTab ? 150 : 100;
   if (HasForeground(hwnd)) score += 50;
   if (IsWindowEnabled(hwnd)) score += 10;
-  Find021101WindowState* state = reinterpret_cast<Find021101WindowState*>(raw);
   if (score > state->score) {
     state->hwnd = hwnd;
     state->score = score;
   }
   return TRUE;
 }
-static HWND WaitFor021101Window(int attempts) {
+static HWND WaitFor021101Window(int attempts, bool requireReport = false) {
   HWND previous = nullptr;
   for (int i = 0; i < attempts; ++i) {
     Find021101WindowState state;
+    state.requireReport = requireReport;
     EnumWindows(Find021101Window, reinterpret_cast<LPARAM>(&state));
     if (state.hwnd && state.hwnd == previous) return state.hwnd;
     previous = state.hwnd;
@@ -2632,7 +2642,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       if (countStage) {
         // Initial filter lookup waits for the actual report controls instead
         // of accepting a title-only Edge window during page navigation.
-        target.hwnd = WaitFor021101Window(stage==L"filters021101" ? 60 : 10);
+        target.hwnd = WaitFor021101Window(stage==L"filters021101" ? 60 : 10, true);
       } else if(stage==L"filters030519"||stage==L"csv030519"||stage==L"generate030519"||stage==L"close030519"){
         HWND report=nullptr;EnumWindows(FindABCSalesWindow,reinterpret_cast<LPARAM>(&report));target.hwnd=report;
       } else if (stage == L"filters03023601" || stage == L"csv03023601" || stage==L"close03023601") {
@@ -2698,7 +2708,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
                 EnumWindows(Find031120Window, reinterpret_cast<LPARAM>(&report031120));
                 if (report031120) { result = L"ok"; break; }
               } else if (stage == L"shortcut021101") {
-                HWND report = WaitFor021101Window(2);
+                HWND report = WaitFor021101Window(2, true);
                 if (report) { result = L"ok"; break; }
               } else {
                 TargetWindow report = { nullptr, false, -1, {} };
@@ -2719,12 +2729,12 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           // time to settle. Never fall back to the pre-focus HWND: Edge can
           // switch tabs while the page is navigating, leaving that handle
           // alive but with an empty accessibility tree.
-          HWND refreshed = WaitFor021101Window(40);
+          HWND refreshed = WaitFor021101Window(40, true);
           if (!refreshed) {
             result = L"JANELA_021101_NAO_ENCONTRADA:surface-not-ready-after-focus";
           } else {
             target.hwnd = refreshed;
-            HWND confirmed = WaitFor021101Window(10);
+            HWND confirmed = WaitFor021101Window(10, true);
             if (!confirmed || confirmed != target.hwnd) {
               result = L"JANELA_021101_NAO_ENCONTRADA:surface-changed-after-focus";
             } else {
