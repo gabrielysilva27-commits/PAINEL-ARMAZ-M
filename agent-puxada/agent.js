@@ -262,6 +262,8 @@ async function main() {
         if (pingResult && pingResult.node && pingResult.node.inventory_count_force_requested && existingEdge.desktopUnlocked()) {
           log("02.11.01: comando remoto de execução forçada recebido; sessão desbloqueada, iniciando agora.");
           await maybeSyncInventoryCounts(true);
+          log("02.11.01: resultado da execução forçada = " + inventoryCountRuntimeStatus +
+            (inventoryCountRuntimeError ? " · " + inventoryCountRuntimeError : "") + ".");
           await api.inventoryCountForceAck().catch(e=>log("Falha ao confirmar consumo do comando 02.11.01: "+e.message,true));
           await api.ping(await info()).catch(e=>log("Falha ao publicar resultado imediato da 02.11.01: "+e.message,true));
         }
@@ -278,7 +280,7 @@ async function main() {
       const desktopUnlocked = existingEdge.desktopUnlocked();
       const desktopIdleMs = existingEdge.idleMilliseconds();
       if (!desktopUnlocked) {
-        if (!["saved","already-saved","error"].includes(inventoryCountRuntimeStatus)) {
+        if (!["saved","already-saved","error","another-computer-running","promax-not-ready","disabled","desktop-locked","desktop-active"].includes(inventoryCountRuntimeStatus)) {
           inventoryCountRuntimeStatus = "desktop-locked";
           inventoryCountRuntimeError = "";
         }
@@ -286,7 +288,7 @@ async function main() {
         continue;
       }
       if (desktopIdleMs === null || desktopIdleMs < IDLE_REQUIRED_MS) {
-        if (!["saved","already-saved","error"].includes(inventoryCountRuntimeStatus)) {
+        if (!["saved","already-saved","error","another-computer-running","promax-not-ready","disabled","desktop-locked","desktop-active"].includes(inventoryCountRuntimeStatus)) {
           inventoryCountRuntimeStatus = "desktop-active";
           inventoryCountRuntimeError = "";
         }
