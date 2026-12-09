@@ -2252,7 +2252,7 @@ async function saveInventoryCountFormat(format, rootDir) {
   return target;
 }
 async function exportInventoryCount(job, config, rootDir) {
-  if(process.platform!=="win32"||!existingEdge.probe().available)throw new Error("021101_EDGE_NATIVE_UNAVAILABLE");
+  if(process.platform!=="win32"||!existingEdge.available())throw new Error("021101_EDGE_NATIVE_UNAVAILABLE");
   const twoDigits=value=>String(value).padStart(2,"0");
   const values={warehouse:String(job.warehouse||"1"),depositFrom:twoDigits(job.depositFrom||"6"),depositTo:twoDigits(job.depositTo||"6"),areaFrom:twoDigits(job.areaFrom||"1"),areaTo:twoDigits(job.areaTo||"1"),countId:String(job.countId||"6")};
   for(const v of Object.values(values))if(!/^\d{1,4}$/.test(v))throw new Error("Filtro inválido para 02.11.01.");
