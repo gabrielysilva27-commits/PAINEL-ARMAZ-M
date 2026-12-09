@@ -1,6 +1,8 @@
 let bridge;
 try { bridge = require("./existing_edge.node"); } catch (_) { bridge = null; }
 
+function available() { return !!bridge; }
+
 function probe() {
   if (!bridge) return { available: false, ieModeSurfaces: 0, accessibleSurfaces: 0, promaxSurfaces: 0, reportWindows: 0, homeWindows: 0, uiaElements: 0, csvControls: 0, visualizeControls: 0 };
   try {
@@ -53,4 +55,4 @@ function saveDialog(target) {
   return result;
 }
 
-module.exports = { probe, act, saveDialog, idleMilliseconds, desktopUnlocked };
+module.exports = { available, probe, act, saveDialog, idleMilliseconds, desktopUnlocked };
