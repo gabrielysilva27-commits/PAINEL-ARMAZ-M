@@ -623,13 +623,15 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
       name.find(L"02.11.01") != std::wstring::npos;
   const bool documentMatch = !titleMatch && Has021101PromaxDocument(hwnd);
 
-  // Fast report polling is used after the shortcut has been submitted. Do
-  // not enumerate every UIA/MSAA control on every Edge window in this loop.
-  // The visible report title or the exact Promax IE document URL is enough
-  // to select a candidate; Fill021101 validates all filters before typing.
+  // A title or URL identifies a candidate, not a usable filter form. Require
+  // live 02.11.01 controls before returning it; otherwise an old/results/
+  // partially-loaded tab can win the fast lookup and hide the real form.
+  const bool formMatch = LooksLike021101Form(hwnd);
+  if (state->requireReport && !formMatch) return TRUE;
+
   if (state->fastReportOnly) {
     if (!titleMatch && !documentMatch) return TRUE;
-    int score = titleMatch ? 300 : 200;
+    int score = formMatch ? 500 : 0;
     if (HasForeground(hwnd)) score += 50;
     if (IsWindowEnabled(hwnd)) score += 10;
     if (score > state->score) {
@@ -638,12 +640,6 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
     }
     return TRUE;
   }
-
-  // For non-fast lookups (e.g. initial shortcut selection), the structural
-  // form probe is still available to distinguish a generic home tab.
-  const bool formMatch = !titleMatch && !documentMatch && LooksLike021101Form(hwnd);
-  if (state->requireReport && !titleMatch && !documentMatch && !formMatch)
-    return TRUE;
 
   bool automated = false;
   bool hasPromaxTab = false;
@@ -655,10 +651,11 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   const bool promaxDocument = !titleMatch && !documentMatch && !formMatch &&
       !genericPromaxTab && HasPromaxDocumentSurface(hwnd);
   const bool promaxSurfaceMatch = formMatch || genericPromaxTab || promaxDocument;
+  if (state->requireReport && !formMatch) return TRUE;
   if (!titleMatch && !documentMatch && !promaxSurfaceMatch) return TRUE;
   if (automated && !titleMatch && !documentMatch && !formMatch) return TRUE;
 
-  int score = formMatch ? 400 : titleMatch ? 300 : documentMatch ? 200 : genericPromaxTab ? 150 : 100;
+  int score = formMatch ? 500 : titleMatch ? 300 : documentMatch ? 200 : genericPromaxTab ? 150 : 100;
   if (HasForeground(hwnd)) score += 50;
   if (IsWindowEnabled(hwnd)) score += 10;
   if (score > state->score) {
@@ -1901,6 +1898,15 @@ static bool LooksLike021101Form(HWND hwnd) {
   bool warehouse = false, deposit = false, area = false;
   bool count = false, visualize = false, back = false;
   int inputs = 0, numericRows = 0, checkboxes = 0;
+  wchar_t rawTitle[512] = {};
+  GetWindowTextW(hwnd, rawTitle, 512);
+  std::wstring title(rawTitle);
+  std::transform(title.begin(),title.end(),title.begin(),towlower);
+  const bool explicitCountTitle =
+      title.find(L"conciliacao da contagem") != std::wstring::npos ||
+      title.find(L"conciliação da contagem") != std::wstring::npos ||
+      title.find(L"02.11.01") != std::wstring::npos;
+  const bool explicitCountDocument = Has021101PromaxDocument(hwnd);
   auto isCheck = [](const VisibleControl& c) {
     return c.type == UIA_CheckBoxControlTypeId || c.type == UIA_RadioButtonControlTypeId ||
       c.legacyRole == ROLE_SYSTEM_CHECKBUTTON || c.legacyRole == ROLE_SYSTEM_RADIOBUTTON;
@@ -1922,11 +1928,15 @@ static bool LooksLike021101Form(HWND hwnd) {
         std::all_of(name.begin(), name.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
       ++numericRows;
   }
-  // Require 02.11.01-specific evidence: its count selector/column, or the
-  // Warehouse + Deposit + Area trio together with the visible Visualizar
-  // action. The broader Warehouse+Deposit-only fallback could match 02.05.01.
+  // Promax's authenticated 02.11.01 title/document can be present while
+  // MSHTML omits the individual Deposit/Area captions. In that case require
+  // the full filter structure (six edit/combobox controls + Visualizar).
+  // A title or URL alone is never sufficient.
+  const bool explicitReport = explicitCountTitle || explicitCountDocument;
   const bool filterSurface =
-      (count && visualize) || (warehouse && deposit && area && inputs >= 6 && visualize);
+      (count && visualize) ||
+      (warehouse && deposit && area && inputs >= 6 && visualize) ||
+      (explicitReport && inputs >= 6 && visualize);
   const bool resultsSurface = back && count && numericRows > 0 && checkboxes > 0;
   return filterSurface || resultsSurface;
 }
