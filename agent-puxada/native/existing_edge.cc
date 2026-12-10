@@ -906,15 +906,16 @@ static void AppendMsaaControlsFromWindow(HWND child,const RECT& boundary,
 static BOOL CALLBACK AppendIeControls(HWND child, LPARAM raw) {
   if (ClassName(child) != L"Internet Explorer_Server") return TRUE;
   ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
+  // Keep the shared control list UIA-only. The legacy MSAA tree contains
+  // overlapping/approximate rectangles and can duplicate edit rows used by
+  // 02.05.01, OCP and 03.11.20. 02.11.01 opts into MSAA separately below.
   AppendControlsFromRoot(child, context->boundary, context->found);
-  AppendMsaaControlsFromWindow(child,context->boundary,context->found);
   return TRUE;
 }
 static BOOL CALLBACK AppendChromiumRenderControls(HWND child, LPARAM raw) {
   if (ClassName(child) != L"Chrome_RenderWidgetHostHWND") return TRUE;
   ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
   AppendControlsFromRoot(child, context->boundary, context->found);
-  AppendMsaaControlsFromWindow(child,context->boundary,context->found);
   return TRUE;
 }
 
@@ -1003,14 +1004,31 @@ static std::vector<VisibleControl> Controls(HWND hwnd) {
   RECT boundary = {};
   if (!GetWindowRect(hwnd, &boundary)) return found;
   AppendControlsFromRoot(hwnd, boundary, &found);
-  // Some Edge IE-mode builds expose MSHTML controls only when the
-  // Internet Explorer_Server child itself is the UI Automation root.
+  // Keep the established UIA-only list for reports that depend on stable,
+  // non-duplicated field rows (02.05.01, OCP and 03.11.20).
   ControlsScanContext context = {boundary, &found};
   EnumChildWindows(hwnd, AppendIeControls, reinterpret_cast<LPARAM>(&context));
-  // Chromium's rendered page may be exposed only when UI Automation is
-  // rooted at Chrome_RenderWidgetHostHWND. Include those controls alongside
-  // the Edge frame and legacy IE-mode surfaces.
   EnumChildWindows(hwnd, AppendChromiumRenderControls, reinterpret_cast<LPARAM>(&context));
+  return found;
+}
+
+static BOOL CALLBACK Append021101MsaaControls(HWND child, LPARAM raw) {
+  const std::wstring cls = ClassName(child);
+  if (cls != L"Internet Explorer_Server" && cls != L"Chrome_RenderWidgetHostHWND")
+    return TRUE;
+  ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
+  AppendMsaaControlsFromWindow(child, context->boundary, context->found);
+  return TRUE;
+}
+
+// The legacy MSAA tree is still available to 02.11.01, the only form whose
+// older IE-mode build needs those controls. It must not pollute other reports.
+static std::vector<VisibleControl> Controls021101(HWND hwnd) {
+  std::vector<VisibleControl> found = Controls(hwnd);
+  RECT boundary = {};
+  if (!GetWindowRect(hwnd, &boundary)) return found;
+  ControlsScanContext context = {boundary, &found};
+  EnumChildWindows(hwnd, Append021101MsaaControls, reinterpret_cast<LPARAM>(&context));
   return found;
 }
 static bool ClickNamedButton(HWND hwnd, const std::wstring& expected,
@@ -1953,7 +1971,7 @@ static std::vector<VisibleControl> FieldsFor021101PairAbove(
 }
 
 static bool LooksLike021101Form(HWND hwnd) {
-  const auto controls = Controls(hwnd);
+  const auto controls = Controls021101(hwnd);
   bool warehouse = false, deposit = false, area = false;
   bool count = false, visualize = false, back = false;
   int inputs = 0, numericRows = 0, checkboxes = 0;
@@ -2024,7 +2042,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   // "Voltar" is clicked only when a count-results grid is actually detected;
   // its mere presence is not proof that the browser is on a results page.
   for (int attempt=0; attempt<24; ++attempt) {
-    controls = Controls(hwnd);
+    controls = Controls021101(hwnd);
     warehouseLabels=depositLabels=areaLabels=0;
     ruaFieldsFound=0;
     warehouse = FieldsFor021101Key(controls, L"armazem", 1, &warehouseLabels);
@@ -2202,7 +2220,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   COUNT021101_ISSUE = L"filter-readback-area-to";
   if (!Fill031120Control(area[1], values[4])) return false;
 
-  controls = Controls(hwnd);
+  controls = Controls021101(hwnd);
   struct CountRow { std::wstring id; VisibleControl label; VisibleControl checkbox; };
   const std::wstring desiredCount = Normalize021101(values[5]);
   const VisibleControl* countHeader = nullptr;
@@ -2363,7 +2381,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
     return false;
   }
 
-  controls = Controls(hwnd);
+  controls = Controls021101(hwnd);
   const VisibleControl* visualize = nullptr;
   for (const auto& c : controls) {
     if (Is021101VisualizeAction(c) &&
@@ -2380,7 +2398,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   // Wait until the result view exposes Voltar and both export controls.
   bool hasBack=false,hasVisualize=false,hasCsv=false,hasPdf=false;
   for(int attempt=0;attempt<100;++attempt) {
-    controls=Controls(hwnd);
+    controls=Controls021101(hwnd);
     hasBack=hasVisualize=hasCsv=hasPdf=false;
     for(const auto& c:controls) {
       const std::wstring name=Normalize021101(c.name);
