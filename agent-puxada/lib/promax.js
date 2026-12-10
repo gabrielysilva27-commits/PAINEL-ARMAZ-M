@@ -152,7 +152,12 @@ async function retireManagedSession(config, rootDir) {
 async function isConfigured(config, rootDir) {
   await retireManagedSession(config, rootDir);
   const probe = existingEdge.probe();
-  if (process.platform === "win32" && probe.available && probe.homeWindows > 0) {
+  // Keep calibration valid while the operator is on an authenticated
+  // Promax report. The 02.11.01 and stock-movement report windows are
+  // intentionally not counted as "homeWindows" by the native probe.
+  const authenticatedPromaxSurface = probe.homeWindows > 0 ||
+      probe.reportWindows > 0 || probe.count021101Windows > 0;
+  if (process.platform === "win32" && probe.available && authenticatedPromaxSurface) {
     LAST_READINESS_ERROR = "";
     return true;
   }
