@@ -5,18 +5,19 @@ import { createClient } from "jsr:@supabase/supabase-js@2.57.4";
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 const cors={"Access-Control-Allow-Origin":"https://painel-armaz-m.gabrielysilva27.workers.dev","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type, x-session-token, x-bo-token","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json; charset=utf-8"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:cors});
-const METHOD_VERSION="picking-layout-physical-v6";
+const METHOD_VERSION="picking-layout-physical-v7";
 const SLOTS=12;
 const FLOW_SKU_CAPACITY=24;
 
 const CAIXARIA=[
-  {id:"CX1",capacity:12,label:"Antarctica 1L",codes:["1743"]},
+  // CX1 recebe o conteúdo antigo da CX5; 2 posições permanecem para AP1L.
+  {id:"CX1",capacity:12,label:"Brahma 1L · 10P + AP1L · 2P",codes:[]},
   {id:"CX2",capacity:12,label:"Antarctica 600",codes:["2538"]},
   {id:"CX3",capacity:12,label:"Brahma 600",codes:["988"]},
   {id:"CX4",capacity:12,label:"Antarctica 300",codes:["13203"]},
-  {id:"CX5",capacity:12,label:"Brahma 1L",codes:["1695"]},
+  {id:"CX5",capacity:12,label:"RGB / Caixaria · Brahma 300",codes:["13201"]},
   {id:"CX6",capacity:12,label:"Brahma 300",codes:["13201"]},
-  {id:"CX7",capacity:12,label:"Brahma 300",codes:["13201"]},
+  {id:"CX7",capacity:12,label:"RGB / Caixaria · Curva C",codes:[]},
 ];
 const FRONT=[
   {id:"PF1",capacity:6,label:"Brahma Latão 473"},
@@ -73,7 +74,12 @@ function preferredLane(x:any){
   return null;
 }
 function zoneForLane(lane:string|null){return MAIN.find(s=>s.preferred===lane)?.zone||null;}
+function isRgbCaixaria(x:any){
+  const pack=upper(stripPack(x.packaging)),name=upper(x.sku_name);
+  return pack.includes("GFA VD 300ML")||(name.includes("GFA VD 300ML")&&name.includes("CX C/23"));
+}
 function familyLabel(x:any){
+  if(isRgbCaixaria(x))return "RGB / Caixaria";
   const lane=preferredLane(x);
   if(lane==="water")return "Águas";
   if(lane==="pet500")return "PET 500 · GT/GVTN";
@@ -93,6 +99,19 @@ async function filterEligible(rows:any[]){const mkp=await marketplaceSet();const
 
 function makeSlot(x:any,pos:number,streetId:string){return {position:pos,street_id:streetId,sku_code:x.sku_code,sku_name:x.sku_name,curve_class:x.curve_class,family_label:x.family_label||familyLabel(x),volume_hl:n(x.volume_hl),rank:x.rank};}
 function fullFixedStreet(pool:any[],street:any){const cap=street.capacity||SLOTS;const x=pool[0];const slots=Array(cap).fill(null);if(x)for(let i=0;i<cap;i++)slots[i]=makeSlot(x,i+1,street.id);return {...street,capacity:cap,used:x?cap:0,slots,description:street.label,skus:x?[{sku_code:x.sku_code,count:cap}]:[]};}
+function fillSegmentedStreet(street:any,segments:any[]){
+  const cap=street.capacity||SLOTS,slots=Array(cap).fill(null),counts=new Map<string,number>();
+  let cursor=0;
+  for(const segment of segments){
+    const item=segment.item,positions=Math.max(0,Number(segment.positions)||0);
+    if(item)for(let i=0;i<positions&&cursor+i<cap;i++){
+      slots[cursor+i]=makeSlot(item,cursor+i+1,street.id);
+      counts.set(item.sku_code,(counts.get(item.sku_code)||0)+1);
+    }
+    cursor+=positions;
+  }
+  return {...street,capacity:cap,used:slots.filter(Boolean).length,slots,description:street.label,skus:[...counts.entries()].map(([sku_code,count])=>({sku_code,count}))};
+}
 function fillDedicatedStreet(pool:any[],street:any){
   const cap=street.capacity;const sorted=[...pool].sort((a,b)=>curveOrder(a.curve_class)-curveOrder(b.curve_class)||n(b.volume_hl)-n(a.volume_hl)||a.rank-b.rank);
   const unique=sorted.slice(0,cap);const overflow=sorted.slice(cap);const counts=new Map<string,number>();for(const x of unique)counts.set(x.sku_code,1);
@@ -128,7 +147,23 @@ function allocateZone(zoneId:string,items:any[]){
 
 function buildPhysicalPlan(items:any[],excluded:any={}){
   const rows=items.map(x=>({...x,assigned_slots:0,family_label:x.family_label||familyLabel(x)}));const byCode=new Map(rows.map(x=>[x.sku_code,x]));const reserved=new Set<string>();const issues:string[]=[];
-  const caixaria=CAIXARIA.map(st=>{const pool=st.codes.map(c=>byCode.get(c)).filter(Boolean);for(const x of pool)reserved.add(x.sku_code);return fullFixedStreet(pool,st);});
+  const cx5Product=byCode.get("1695")||null,ap1l=byCode.get("1743")||null;
+  for(const x of [cx5Product,ap1l].filter(Boolean))reserved.add(x.sku_code);
+  const rgbCaixariaC=rows.filter(x=>isRgbCaixaria(x)&&x.curve_class==="C");
+  const cx7Config=CAIXARIA.find(st=>st.id==="CX7")!;
+  const cx7Allocation=fillDedicatedStreet(rgbCaixariaC,cx7Config);
+  // Todos os RGB/caixaria C saem da R7; excesso de capacidade fica explícito.
+  for(const x of rgbCaixariaC)reserved.add(x.sku_code);
+  const caixaria=CAIXARIA.map(st=>{
+    if(st.id==="CX1")return fillSegmentedStreet(st,[
+      {item:cx5Product,positions:10},
+      {item:ap1l,positions:2},
+    ]);
+    if(st.id==="CX7")return cx7Allocation.street;
+    const pool=st.codes.map(c=>byCode.get(c)).filter(Boolean);
+    for(const x of pool)reserved.add(x.sku_code);
+    return fullFixedStreet(pool,st);
+  });
 
   const brahmaPool=rows.filter(x=>!reserved.has(x.sku_code)&&isBrahmaLatao(x));const pf1=fillDedicatedStreet(brahmaPool,FRONT[0]);for(const c of pf1.placed)reserved.add(c);
   const guaravitaPool=rows.filter(x=>!reserved.has(x.sku_code)&&isGuaravitaFront(x));const pf2=fillDedicatedStreet(guaravitaPool,FRONT[1]);for(const c of pf2.placed)reserved.add(c);
@@ -155,6 +190,7 @@ function buildPhysicalPlan(items:any[],excluded:any={}){
   const main=MAIN.map(st=>mainById.get(st.id)||fillMainStreet(st,[]));
 
   const overflow:any[]=[];
+  for(const x of cx7Allocation.overflow)overflow.push({...x,reason:"CX7 RGB/Caixaria Curva C sem capacidade"});
   for(const x of noCatalog)overflow.push({...x,reason:"Revisar 01.11 / Marketplace"});
   for(const x of knownOtherHigh)overflow.push({...x,reason:"Família sem rua compatível"});
   for(const x of mainCandidates)if(!placedMain.has(x.sku_code))overflow.push({...x,reason:"Capacidade física da família"});
@@ -168,7 +204,7 @@ function buildPhysicalPlan(items:any[],excluded:any={}){
   if(uniqueOverflow.length&&!issues.length)issues.push(`${uniqueOverflow.length} SKU(s) sem vaga física compatível`);
   const feasible=issues.length===0&&uniqueOverflow.length===0;
   const audit={feasible,eligible_skus:rows.length,excluded,flow_skus:flowItems.length,flow_capacity:FLOW_SKU_CAPACITY,overflow_skus:uniqueOverflow.length,cross_lane_moves:spillCount,issues};
-  return {items:rows,plan:{method_version:METHOD_VERSION,total_streets:TOTAL_STREETS,total_slots:TOTAL_SLOTS,used_slots:allStreets.reduce((s,x)=>s+x.used,0),caixaria,front,main,flow:{items:flowItems,sku_capacity:FLOW_SKU_CAPACITY,pallets:12},overflow:uniqueOverflow,audit,feasible,principles:["Rua simples R1 exclusiva de Águas","Dupla de 13 vagas reservada a PET 1L/1,5L e PET 2L/3L","Duplas de 12 agrupam PET pequeno, Latas e Vidro/OW","Marketplace, barris e BAGs não entram no Picking","Flow Rack recebe somente a cauda extrema da Curva C","Todo SKU elegível recebe 1 vaga antes de duplicar alto giro","Excesso de uma rua pode usar a rua irmã da mesma dupla antes de ser considerado inviável"]}};
+  return {items:rows,plan:{method_version:METHOD_VERSION,total_streets:TOTAL_STREETS,total_slots:TOTAL_SLOTS,used_slots:allStreets.reduce((s,x)=>s+x.used,0),caixaria,front,main,flow:{items:flowItems,sku_capacity:FLOW_SKU_CAPACITY,pallets:12},overflow:uniqueOverflow,audit,feasible,principles:["CX1 recebe o antigo conteúdo da CX5 e mantém 2 posições para AP1L","CX5 recebe o antigo conteúdo da CX7","CX7 recebe RGB/Caixaria de Curva C que antes ficava em R7","Rua simples R1 exclusiva de Águas","Dupla de 13 vagas reservada a PET 1L/1,5L e PET 2L/3L","Duplas de 12 agrupam PET pequeno, Latas e Vidro/OW","Marketplace, barris e BAGs não entram no Picking","Flow Rack recebe somente a cauda extrema da Curva C","Todo SKU elegível recebe 1 vaga antes de duplicar alto giro","Excesso de uma rua pode usar a rua irmã da mesma dupla antes de ser considerado inviável"]}};
 }
 
 async function getCatalogMap(codes:string[]){const map=new Map<string,any>();for(let i=0;i<codes.length;i+=150){const {data,error}=await db.from("product_catalog").select("sku_code,sku_name,packaging,family_siv,factor_hecto_commercial,boxes_per_pallet,subtype").in("sku_code",codes.slice(i,i+150));if(error)throw error;for(const r of data||[])map.set(String(r.sku_code),r);}return map;}
