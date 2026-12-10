@@ -13,6 +13,7 @@ const abcSync = require("./lib/abc-sync");
 const ocpSync = require("./lib/ocp-sync");
 const promax = require("./lib/promax");
 const existingEdge = require("./lib/existing-edge");
+const desktopGate = require("./lib/desktop-gate");
 const updater = require("./lib/update");
 const inventoryCounts = require("./lib/inventory-counts");
 const inventoryCountDiagnostics = require("./lib/inventory-counts-diagnostics");
@@ -269,25 +270,30 @@ async function main() {
       await ocpSync.sync(api,promax,config,ROOT,log);
       // Keep the scheduler alive while the operator is using the computer.
       // Only browser interaction waits for an idle, unlocked desktop.
-      const desktopUnlocked = existingEdge.desktopUnlocked();
-      const desktopIdleMs = existingEdge.idleMilliseconds();
-      if (!desktopUnlocked) {
+      const desktopStatus = desktopGate.status(existingEdge, IDLE_REQUIRED_MS);
+      if (desktopStatus !== "ready") {
         if (!["saved","already-saved","error","another-computer-running","promax-not-ready","disabled","desktop-locked","desktop-active"].includes(inventoryCountRuntimeStatus)) {
-          inventoryCountRuntimeStatus = "desktop-locked";
-          inventoryCountRuntimeError = "";
-        }
-        await sleep(5000);
-        continue;
-      }
-      if (desktopIdleMs === null || desktopIdleMs < IDLE_REQUIRED_MS) {
-        if (!["saved","already-saved","error","another-computer-running","promax-not-ready","disabled","desktop-locked","desktop-active"].includes(inventoryCountRuntimeStatus)) {
-          inventoryCountRuntimeStatus = "desktop-active";
+          inventoryCountRuntimeStatus = desktopStatus;
           inventoryCountRuntimeError = "";
         }
         await sleep(5000);
         continue;
       }
       await maybeSyncInventoryCounts(false);
+
+      // A 02.11.01 export uses SendInput to operate the same Edge desktop.
+      // Recheck idleness after it finishes, before claiming 02.05.01, so the
+      // agent cannot claim and immediately defer its own job.
+      const postCountDesktopStatus = desktopGate.status(existingEdge, IDLE_REQUIRED_MS);
+      if (postCountDesktopStatus !== "ready") {
+        if (!["saved","already-saved","error","another-computer-running","promax-not-ready","disabled","desktop-locked","desktop-active"].includes(inventoryCountRuntimeStatus)) {
+          inventoryCountRuntimeStatus = postCountDesktopStatus;
+          inventoryCountRuntimeError = "";
+        }
+        await sleep(5000);
+        continue;
+      }
+
       const response = await api.poll(await info());
       job = response.job;
 
