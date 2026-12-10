@@ -578,9 +578,25 @@ static bool ClickPoint(int x, int y) {
   return SendInput(2, events, sizeof(INPUT)) == 2;
 }
 static bool HasForeground(HWND hwnd) {
+  if (!hwnd || !IsWindow(hwnd)) return false;
   const HWND foreground = GetForegroundWindow();
-  return foreground == hwnd || GetAncestor(foreground, GA_ROOT) == hwnd ||
-      IsChild(hwnd, foreground);
+  if (foreground == hwnd || GetAncestor(foreground, GA_ROOT) == hwnd ||
+      IsChild(hwnd, foreground)) return true;
+
+  // Edge/IE may own a separate active popup HWND. Treat it as the visible
+  // foreground surface only when it belongs to the same process and is an
+  // Edge/IE window; never infer focus from an unrelated dialog.
+  const HWND popup = GetLastActivePopup(hwnd);
+  if (!popup || popup == hwnd || !IsWindow(popup) ||
+      !IsWindowVisible(popup) || !IsWindowEnabled(popup)) return false;
+  DWORD ownerPid = 0, popupPid = 0;
+  GetWindowThreadProcessId(hwnd, &ownerPid);
+  GetWindowThreadProcessId(popup, &popupPid);
+  if (!ownerPid || ownerPid != popupPid) return false;
+  const std::wstring popupClass = ClassName(popup);
+  if (popupClass != L"Chrome_WidgetWin_1" && popupClass != L"IEFrame") return false;
+  return foreground == popup || GetAncestor(foreground, GA_ROOT) == popup ||
+      IsChild(popup, foreground);
 }
 
 static bool LooksLike021101Form(HWND hwnd);
@@ -668,19 +684,34 @@ static HWND WaitFor021101Window(int attempts, bool requireReport = false) {
 static bool FocusWindow(HWND hwnd) {
   if (!hwnd || !IsWindow(hwnd)) return false;
 
-  // Windows may reject the first SetForegroundWindow call when the Edge window
-  // belongs to another input queue. Retry a few times and briefly synthesize
-  // ALT on later attempts, which legally unlocks foreground activation for the
-  // current interactive session. We still verify the resulting foreground
-  // window before sending any report clicks or keystrokes.
+  // Promax IE mode may expose a top-level Edge frame and a separate active
+  // popup HWND. Focus the popup only when it is a visible, enabled Edge/IE
+  // window in the same process; keep the original frame as the UIA root.
+  HWND focusHwnd = hwnd;
+  const HWND popup = GetLastActivePopup(hwnd);
+  if (popup && popup != hwnd && IsWindow(popup) &&
+      IsWindowVisible(popup) && IsWindowEnabled(popup)) {
+    DWORD ownerPid = 0, popupPid = 0;
+    GetWindowThreadProcessId(hwnd, &ownerPid);
+    GetWindowThreadProcessId(popup, &popupPid);
+    const std::wstring popupClass = ClassName(popup);
+    if (ownerPid && ownerPid == popupPid &&
+        (popupClass == L"Chrome_WidgetWin_1" || popupClass == L"IEFrame")) {
+      focusHwnd = popup;
+    }
+  }
+
+  // Windows may reject the first SetForegroundWindow call when Edge belongs
+  // to another input queue. Retry, attach input queues and verify that either
+  // the root frame or its validated active popup became foreground.
   for (int attempt = 0; attempt < 6; ++attempt) {
-    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    if (IsIconic(focusHwnd)) ShowWindow(focusHwnd, SW_RESTORE);
 
     const DWORD currentThread = GetCurrentThreadId();
     const HWND foreground = GetForegroundWindow();
     const DWORD foregroundThread = foreground
         ? GetWindowThreadProcessId(foreground, nullptr) : 0;
-    const DWORD targetThread = GetWindowThreadProcessId(hwnd, nullptr);
+    const DWORD targetThread = GetWindowThreadProcessId(focusHwnd, nullptr);
 
     bool attachedForeground = false;
     bool attachedTarget = false;
@@ -689,10 +720,10 @@ static bool FocusWindow(HWND hwnd) {
     if (targetThread && targetThread != currentThread && targetThread != foregroundThread)
       attachedTarget = AttachThreadInput(currentThread, targetThread, TRUE) != FALSE;
 
-    ShowWindow(hwnd, SW_RESTORE);
-    SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+    ShowWindow(focusHwnd, SW_RESTORE);
+    SetWindowPos(focusHwnd, HWND_TOP, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    BringWindowToTop(hwnd);
+    BringWindowToTop(focusHwnd);
 
     if (attempt > 0) {
       Key(VK_MENU);
@@ -700,9 +731,9 @@ static bool FocusWindow(HWND hwnd) {
       Sleep(60);
     }
 
-    SetForegroundWindow(hwnd);
-    BringWindowToTop(hwnd);
-    SetActiveWindow(hwnd);
+    SetForegroundWindow(focusHwnd);
+    BringWindowToTop(focusHwnd);
+    SetActiveWindow(focusHwnd);
     Sleep(220 + attempt * 80);
 
     const bool focused = HasForeground(hwnd);
@@ -2797,7 +2828,16 @@ static napi_value Act(napi_env env, napi_callback_info info) {
         else if(stage==L"close030519"||stage==L"close03023601"){PostMessageW(target.hwnd,WM_CLOSE,0,0);result=L"ok";}
         else if (!FocusWindow(target.hwnd)) {
           result=L"window-not-foreground";
-          if(ocpStage)result+=L":exists="+std::to_wstring(IsWindow(target.hwnd)?1:0)+L":enabled="+std::to_wstring(IsWindowEnabled(target.hwnd)?1:0)+L":popup="+std::to_wstring(GetLastActivePopup(target.hwnd)!=target.hwnd?1:0);
+          if(ocpStage){
+            const HWND activePopup=GetLastActivePopup(target.hwnd);
+            const std::wstring popupClass=activePopup&&activePopup!=target.hwnd?ClassName(activePopup):L"none";
+            result+=L":exists="+std::to_wstring(IsWindow(target.hwnd)?1:0)+
+              L":enabled="+std::to_wstring(IsWindowEnabled(target.hwnd)?1:0)+
+              L":popup="+std::to_wstring(activePopup!=target.hwnd?1:0)+
+              L":popup_visible="+std::to_wstring(activePopup&&IsWindowVisible(activePopup)?1:0)+
+              L":popup_enabled="+std::to_wstring(activePopup&&IsWindowEnabled(activePopup)?1:0)+
+              L":popup_class="+popupClass;
+          }
         }
         else if (shortcutStage) {
           result = L"shortcut-controls-not-found";
