@@ -120,6 +120,7 @@ jobs:
         shell: pwsh
         run: |
           node --check agent-puxada/agent.js
+          node agent-puxada/test/desktop-gate.test.js
           node --check agent-puxada/update-runner.js
           node --check agent-puxada/lib/update.js
           node --check agent-puxada/lib/promax.js
