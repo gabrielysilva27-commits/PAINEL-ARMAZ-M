@@ -27,6 +27,12 @@ function inventoryCountErrorCode(message) {
       (endereco !== undefined ? "X" + endereco : "") +
       (posicao !== undefined ? "Y" + posicao : "");
   }
+  const focusDetail = raw.match(/window-not-foreground:exists=(\\d+):enabled=(\\d+):popup=(\\d+):popup_visible=(\\d+):popup_enabled=(\\d+):popup_class=([A-Za-z0-9_#-]+)/i);
+  if (focusDetail) {
+    return "FOCUS_E" + focusDetail[1] + "_N" + focusDetail[2] +
+      "_P" + focusDetail[3] + "_V" + focusDetail[4] +
+      "_PE" + focusDetail[5] + "_C" + focusDetail[6].slice(0,18).toUpperCase();
+  }
   const filterDetail = raw.match(/021101-filter-controls-not-found:(filter-fields:[A-Za-z0-9_=:-]+)/i);
   if (filterDetail) {
     const detail = filterDetail[1].replace(/^filter-fields:/i, "")
