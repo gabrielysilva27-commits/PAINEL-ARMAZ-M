@@ -307,7 +307,15 @@ async function agentUpdateFile(node:any,b:any){
   if(!release)throw new Error("Versão de atualização não está ativa.");
   const {data:file,error}=await db.from("receiving_pull_agent_release_files").select("target,sha256,content_base64,content_type").eq("version",version).eq("target",target).maybeSingle();if(error)throw error;
   await db.from("receiving_pull_agent_nodes").update({last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",node.id);
-  if(file)return{version,target:file.target,sha256:file.sha256,content_type:file.content_type,content_base64:file.content_base64};
+  if(file){
+    const items=Array.isArray(release.manifest)?release.manifest:[];
+    const item=items.find((x:any)=>clean(x?.target,240)===target);
+    if(!item||String(item.sha256||"").toLowerCase()!==String(file.sha256||"").toLowerCase())throw new Error("SHA-256 do arquivo armazenado diverge do manifesto para "+target+".");
+    const raw=Uint8Array.from(atob(file.content_base64),(c)=>c.charCodeAt(0));
+    const actual=await sha256HexBytes(raw);
+    if(actual!==String(item.sha256).toLowerCase())throw new Error("SHA-256 divergente no conteúdo armazenado de "+target+".");
+    return{version,target:file.target,sha256:actual,content_type:file.content_type,content_base64:file.content_base64}
+  }
 
   const items=Array.isArray(release.manifest)?release.manifest:[];
   const item=items.find((x:any)=>clean(x?.target,240).replace(/\\/g,"/")===target);
@@ -476,7 +484,7 @@ async function claimAgentJob(node:any,b:any){
   // uma hora desde a tentativa anterior, inclusive após falha ou perda de lease.
   if(req.request_type==='scheduled'){
     const {data:lastRun,error:le}=await db.from("receiving_pull_agent_runs")
-      .select("started_at,completed_at").order("started_at",{ascending:false}).limit(1).maybeSingle();
+      .select("started_at,completed_at,status,message").order("started_at",{ascending:false}).limit(1).maybeSingle();
     if(le)throw le;
     const {data:settings,error:se}=await db.from("receiving_pull_agent").select("sync_interval_minutes").eq("id",1).single();
     if(se)throw se;
@@ -541,9 +549,9 @@ async function deferAgentJob(node:any,b:any){
   if(ue)throw ue;
   if(!released)return{ok:true,requeued:false,reason:"already-released"};
 
-  // Preserve an audit record without triggering the one-hour scheduled cadence.
+  // Keep a truthful audit row without starting the one-hour scheduled cadence.
   const {error:runError}=await db.from("receiving_pull_agent_runs").update({
-    status:"failed",started_at:null,completed_at:null,message
+    status:"failed",completed_at:now,message
   }).eq("id",runId).eq("agent_node_id",node.id).eq("status","running");
   if(runError)throw runError;
 
