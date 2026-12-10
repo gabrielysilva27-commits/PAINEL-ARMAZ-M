@@ -669,10 +669,14 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
 }
 static HWND WaitFor021101Window(int attempts, bool requireReport = false) {
   HWND previous = nullptr;
+  // First try the cheap exact title/document lookup. If it does not appear,
+  // fall back to a structural check of the live 02.11.01 form. This is only
+  // used during a requested report run, not on every heartbeat.
+  const int fastAttempts = requireReport ? std::min(attempts, 12) : 0;
   for (int i = 0; i < attempts; ++i) {
     Find021101WindowState state;
     state.requireReport = requireReport;
-    state.fastReportOnly = requireReport;
+    state.fastReportOnly = requireReport && i < fastAttempts;
     EnumWindows(Find021101Window, reinterpret_cast<LPARAM>(&state));
     if (state.hwnd && state.hwnd == previous) return state.hwnd;
     previous = state.hwnd;
@@ -1874,7 +1878,7 @@ static std::vector<VisibleControl> FieldsFor021101PairAbove(
 
 static bool LooksLike021101Form(HWND hwnd) {
   const auto controls = Controls(hwnd);
-  bool warehouse = false, deposit = false;
+  bool warehouse = false, deposit = false, area = false;
   bool count = false, visualize = false, back = false;
   int inputs = 0, numericRows = 0, checkboxes = 0;
   auto isCheck = [](const VisibleControl& c) {
@@ -1885,6 +1889,7 @@ static bool LooksLike021101Form(HWND hwnd) {
     const std::wstring name = Normalize021101(c.name);
     if (name.find(L"armazem") != std::wstring::npos) warehouse = true;
     if (name.find(L"deposito") != std::wstring::npos) deposit = true;
+    if (name.find(L"area") != std::wstring::npos) area = true;
     // Count header may have a suffix in Edge's accessible name, but must
     // never match "Recontagem". That column is not the requested identifier.
     if (name.rfind(L"contagem",0)==0 && name.rfind(L"recontagem",0)!=0) count = true;
@@ -1897,12 +1902,11 @@ static bool LooksLike021101Form(HWND hwnd) {
         std::all_of(name.begin(), name.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
       ++numericRows;
   }
-  // Only accept a live filter surface with Visualizar, or a results grid
-  // with Voltar, the Contagem column, numeric rows and matching checkboxes.
-  // A browser title alone is never enough: Edge can publish the report title
-  // before the MSHTML form or its accessibility tree is ready.
+  // Require 02.11.01-specific evidence: its count selector/column, or the
+  // Warehouse + Deposit + Area trio together with the visible Visualizar
+  // action. The broader Warehouse+Deposit-only fallback could match 02.05.01.
   const bool filterSurface =
-      (count && visualize) || (warehouse && deposit && inputs >= 5 && visualize);
+      (count && visualize) || (warehouse && deposit && area && inputs >= 6 && visualize);
   const bool resultsSurface = back && count && numericRows > 0 && checkboxes > 0;
   return filterSurface || resultsSurface;
 }
@@ -2882,7 +2886,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
               } else if (stage == L"shortcut021101") {
                 // One bounded wait with a title/document-only probe. Avoid
                 // nested full window enumerations while the IE report opens.
-                HWND report = WaitFor021101Window(45, true);
+                HWND report = WaitFor021101Window(120, true);
                 if (report) result = L"ok";
                 break;
               } else {
