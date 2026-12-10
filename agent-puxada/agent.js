@@ -56,6 +56,7 @@ async function main() {
   let lastEdgeProbe = "";
   let inventoryCountRuntimeStatus = "waiting";
   let inventoryCountRuntimeError = "";
+  let inventoryCountRuntimeProbe = null;
 
   if (process.argv.indexOf("--calibrate") >= 0) {
     const token = loadAgentToken(ROOT);
@@ -114,7 +115,15 @@ async function main() {
       hostname: os.hostname(),
       agent_version: VERSION,
       updater_version: updater.UPDATER_VERSION,
-      capabilities: ["EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","OOR_020502_AUTO","INVENTORY_COUNTS_021101","USER_IDLE_GATE","INVENTORY_COUNT_STATUS_" + String(inventoryCountRuntimeStatus).toUpperCase().replace(/[^A-Z0-9_]/g, "_"), "INVENTORY_COUNT_ERROR_" + (inventoryCountRuntimeError || "NONE"), edgeAvailable ? "EDGE_NATIVE_AVAILABLE" : "EDGE_PROBE_UNAVAILABLE", desktopUnlocked ? "EDGE_DESKTOP_UNLOCKED" : "EDGE_DESKTOP_LOCKED", idleMs===null ? "EDGE_IDLE_UNKNOWN" : (idleMs < IDLE_REQUIRED_MS ? "EDGE_IDLE_LT_30S" : "EDGE_IDLE_GTE_30S"), config.inventoryCounts && config.inventoryCounts.enabled === false ? "INVENTORY_COUNTS_CONFIG_DISABLED" : "INVENTORY_COUNTS_CONFIG_ENABLED"],
+      capabilities: ["EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","OOR_020502_AUTO","INVENTORY_COUNTS_021101","USER_IDLE_GATE","INVENTORY_COUNT_STATUS_" + String(inventoryCountRuntimeStatus).toUpperCase().replace(/[^A-Z0-9_]/g, "_"), "INVENTORY_COUNT_ERROR_" + (inventoryCountRuntimeError || "NONE"), edgeAvailable ? "EDGE_NATIVE_AVAILABLE" : "EDGE_PROBE_UNAVAILABLE", desktopUnlocked ? "EDGE_DESKTOP_UNLOCKED" : "EDGE_DESKTOP_LOCKED", idleMs===null ? "EDGE_IDLE_UNKNOWN" : (idleMs < IDLE_REQUIRED_MS ? "EDGE_IDLE_LT_30S" : "EDGE_IDLE_GTE_30S"), ...(inventoryCountRuntimeProbe ? [
+        "EDGE_PROBE_COUNT_WINDOWS_" + inventoryCountRuntimeProbe.count021101Windows,
+        "EDGE_PROBE_ACTIVE_PROMAX_" + inventoryCountRuntimeProbe.countActivePromaxWindows,
+        "EDGE_PROBE_AREA_LABELS_" + inventoryCountRuntimeProbe.countAreaLabels,
+        "EDGE_PROBE_DEPOSIT_LABELS_" + inventoryCountRuntimeProbe.countDepositLabels,
+        "EDGE_PROBE_WAREHOUSE_LABELS_" + inventoryCountRuntimeProbe.countWarehouseLabels,
+        "EDGE_PROBE_COUNT_LABELS_" + inventoryCountRuntimeProbe.countCountLabels,
+        "EDGE_PROBE_WINDOWS_" + inventoryCountRuntimeProbe.windows.map(x=>x.split(":")[0]).join("_")
+      ] : []), config.inventoryCounts && config.inventoryCounts.enabled === false ? "INVENTORY_COUNTS_CONFIG_DISABLED" : "INVENTORY_COUNTS_CONFIG_ENABLED"],
       calibration_ready: calibrationReady,
       readiness_error: readinessError
     };
@@ -175,7 +184,20 @@ async function main() {
     lastInventoryCountsCheck = Date.now();
     inventoryCountRuntimeStatus = "checking";
     inventoryCountRuntimeError = "";
+    inventoryCountRuntimeProbe = null;
     try {
+      if (force) {
+        inventoryCountRuntimeProbe = existingEdge.probe();
+        log("02.11.01 diagnóstico pré-execução: " + JSON.stringify({
+          countWindows:inventoryCountRuntimeProbe.count021101Windows,
+          activePromax:inventoryCountRuntimeProbe.countActivePromaxWindows,
+          warehouseLabels:inventoryCountRuntimeProbe.countWarehouseLabels,
+          depositLabels:inventoryCountRuntimeProbe.countDepositLabels,
+          areaLabels:inventoryCountRuntimeProbe.countAreaLabels,
+          countLabels:inventoryCountRuntimeProbe.countCountLabels,
+          windows:inventoryCountRuntimeProbe.windows.map(x=>x.split(":")[0])
+        }));
+      }
       const result = await inventoryCounts.syncDaily({config:config,promax:promax,existingEdge:existingEdge,root:ROOT,log:log,force:!!force});
       inventoryCountRuntimeStatus = result && result.status ? String(result.status) : "unknown";
       inventoryCountRuntimeError = "";
