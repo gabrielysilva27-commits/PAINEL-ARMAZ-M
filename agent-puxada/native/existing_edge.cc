@@ -1653,7 +1653,10 @@ static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
   };
 
   const int depositY = (centerY(deposit[0]) + centerY(deposit[1])) / 2;
-  const int columnTolerance = 105;
+  // Promax's IE-mode accessibility tree can offset one endpoint by more than
+  // 100 px after browser zoom/scaling. We still require the same two columns,
+  // a single row below Deposit, and a unique nearest control per column.
+  const int columnTolerance = 180;
   struct Row {
     int centerY = 0;
     std::vector<VisibleControl> fields;
@@ -1663,60 +1666,77 @@ static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
   for (const auto& c : controls) {
     if (!Is021101Input(c)) continue;
     if (sameRect(c, deposit[0]) || sameRect(c, deposit[1])) continue;
+    if (c.rect.left < window.left || c.rect.right > window.right ||
+        c.rect.top < window.top || c.rect.bottom > window.bottom) continue;
     const int y = centerY(c);
-    if (y <= depositY + 8 || y > depositY + 210) continue;
-    if (c.rect.right-c.rect.left < 25 || c.rect.bottom-c.rect.top < 12) continue;
+    if (y <= depositY + 5 || y > depositY + 260) continue;
+    if (c.rect.right-c.rect.left < 16 || c.rect.bottom-c.rect.top < 10) continue;
 
     auto row = std::find_if(rows.begin(), rows.end(),
-        [&](const Row& prior) { return std::abs(prior.centerY-y) <= 16; });
+        [&](const Row& prior) { return std::abs(prior.centerY-y) <= 26; });
     if (row == rows.end()) {
       rows.push_back({y, {c}});
     } else {
-      row->fields.push_back(c);
+      if (!std::any_of(row->fields.begin(),row->fields.end(),
+          [&](const VisibleControl& prior) { return sameRect(prior,c); }))
+        row->fields.push_back(c);
       row->centerY = (row->centerY + y) / 2;
     }
   }
 
-  int bestScore = 100000000;
-  int bestRowY = 100000000;
-  std::vector<VisibleControl> best;
+  struct PairCandidate {
+    int score = 0;
+    int rowY = 0;
+    std::vector<VisibleControl> pair;
+  };
+  std::vector<PairCandidate> pairs;
+  const int leftWidth = static_cast<int>(deposit[0].rect.right-deposit[0].rect.left);
+  const int rightWidth = static_cast<int>(deposit[1].rect.right-deposit[1].rect.left);
+
   for (const auto& row : rows) {
-    const VisibleControl* left = nullptr;
-    const VisibleControl* right = nullptr;
-    int leftScore = 100000;
-    int rightScore = 100000;
+    struct Match { int score; int dx; VisibleControl field; };
+    std::vector<Match> leftCandidates, rightCandidates;
     for (const auto& c : row.fields) {
-      const int width = c.rect.right-c.rect.left;
-      const int leftWidth = deposit[0].rect.right-deposit[0].rect.left;
-      const int rightWidth = deposit[1].rect.right-deposit[1].rect.left;
+      const int width = static_cast<int>(c.rect.right-c.rect.left);
       const int ldx = std::abs(centerX(c)-centerX(deposit[0]));
       const int rdx = std::abs(centerX(c)-centerX(deposit[1]));
-      const int lScore = ldx + std::abs(width-leftWidth)/2;
-      const int rScore = rdx + std::abs(width-rightWidth)/2;
-      if (ldx <= columnTolerance && lScore < leftScore) {
-        left = &c; leftScore = lScore;
-      }
-      if (rdx <= columnTolerance && rScore < rightScore) {
-        right = &c; rightScore = rScore;
-      }
+      const int lWidthPenalty = std::min(180,std::abs(width-leftWidth))/3;
+      const int rWidthPenalty = std::min(180,std::abs(width-rightWidth))/3;
+      if (ldx <= columnTolerance)
+        leftCandidates.push_back({ldx*2+lWidthPenalty,ldx,c});
+      if (rdx <= columnTolerance)
+        rightCandidates.push_back({rdx*2+rWidthPenalty,rdx,c});
     }
-    if (!left || !right || sameRect(*left, *right)) continue;
+    auto order = [](const Match& a,const Match& b) { return a.score < b.score; };
+    std::sort(leftCandidates.begin(),leftCandidates.end(),order);
+    std::sort(rightCandidates.begin(),rightCandidates.end(),order);
+    if (leftCandidates.empty() || rightCandidates.empty()) continue;
 
-    // A duplicate or competing edit in either column makes the row ambiguous.
-    // Require the chosen control to be clearly closer to its own endpoint.
-    const int leftToRight = std::abs(centerX(*left)-centerX(deposit[1]));
-    const int rightToLeft = std::abs(centerX(*right)-centerX(deposit[0]));
-    if (leftToRight <= leftScore || rightToLeft <= rightScore) continue;
+    const Match& left = leftCandidates.front();
+    const Match& right = rightCandidates.front();
+    if (sameRect(left.field,right.field)) continue;
+    // One control must not be a near-tie for both Initial and Final columns.
+    if (std::abs(centerX(left.field)-centerX(deposit[1])) <
+        std::abs(centerX(left.field)-centerX(deposit[0]))+24) continue;
+    if (std::abs(centerX(right.field)-centerX(deposit[0])) <
+        std::abs(centerX(right.field)-centerX(deposit[1]))+24) continue;
+    // A second equally plausible field in either column makes the row unsafe.
+    if (leftCandidates.size()>1 && leftCandidates[1].score<=left.score+18) continue;
+    if (rightCandidates.size()>1 && rightCandidates[1].score<=right.score+18) continue;
 
-    const int score = leftScore + rightScore;
-    if (score < bestScore || (score == bestScore && row.centerY < bestRowY)) {
-      bestScore = score;
-      bestRowY = row.centerY;
-      best = {*left, *right};
-    }
+    const int verticalGap = row.centerY-depositY;
+    const int score = verticalGap*3+left.score+right.score;
+    pairs.push_back({score,row.centerY,{left.field,right.field}});
   }
-  if (best.size() != 2) return {};
-  if (centerX(best[0]) > centerX(best[1])) std::swap(best[0], best[1]);
+
+  if (pairs.empty()) return {};
+  std::sort(pairs.begin(),pairs.end(),
+      [](const PairCandidate& a,const PairCandidate& b){return a.score<b.score;});
+  // If a second row is almost as plausible as the first, do not guess which
+  // pair represents Area. Require a clear best structural match.
+  if (pairs.size()>1 && pairs[1].score<=pairs[0].score+24) return {};
+  std::vector<VisibleControl> best=pairs[0].pair;
+  if (centerX(best[0]) > centerX(best[1])) std::swap(best[0],best[1]);
   return best;
 }
 
