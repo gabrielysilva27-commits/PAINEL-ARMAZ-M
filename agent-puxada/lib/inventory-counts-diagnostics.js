@@ -27,7 +27,7 @@ function inventoryCountErrorCode(message) {
       (endereco !== undefined ? "X" + endereco : "") +
       (posicao !== undefined ? "Y" + posicao : "");
   }
-  const focusDetail = raw.match(/window-not-foreground:exists=(\\d+):enabled=(\\d+):popup=(\\d+):popup_visible=(\\d+):popup_enabled=(\\d+):popup_class=([A-Za-z0-9_#-]+)/i);
+  const focusDetail = raw.match(/window-not-foreground:exists=(\d+):enabled=(\d+):popup=(\d+):popup_visible=(\d+):popup_enabled=(\d+):popup_class=([A-Za-z0-9_#-]+)/i);
   if (focusDetail) {
     return "FOCUS_E" + focusDetail[1] + "_N" + focusDetail[2] +
       "_P" + focusDetail[3] + "_V" + focusDetail[4] +
