@@ -2995,7 +2995,13 @@ static napi_value Act(napi_env env, napi_callback_info info) {
               } else if (stage == L"shortcut021101") {
                 // One bounded wait with a title/document-only probe. Avoid
                 // nested full window enumerations while the IE report opens.
-                HWND report = WaitFor021101Window(120, true);
+                // The shortcut can leave Edge on a generic PromaxWeb frame
+                // while the report form is still hydrating. Accept only the
+                // active authenticated Promax surface here; filters021101
+                // immediately runs Fill021101, which must prove the unique
+                // warehouse/deposit/area/count controls and read back values
+                // before any filter is entered.
+                HWND report = WaitFor021101Window(120, false);
                 if (report) result = L"ok";
                 break;
               } else {
@@ -3017,14 +3023,18 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           // time to settle. Never fall back to the pre-focus HWND: Edge can
           // switch tabs while the page is navigating, leaving that handle
           // alive but with an empty accessibility tree.
-          HWND refreshed = WaitFor021101Window(40, true);
+          // Do not reject a live Promax page just because its title/labels
+          // have not finished hydrating. The next call, Fill021101, performs
+          // the strict structural check (unique warehouse, deposit and area
+          // pairs, count row, checkbox states) before typing or clicking.
+          HWND refreshed = WaitFor021101Window(40, false);
           if (!refreshed) {
-            result = L"JANELA_021101_NAO_ENCONTRADA:report-surface-not-found-after-shortcut";
+            result = L"JANELA_021101_NAO_ENCONTRADA:promax-surface-not-found-after-shortcut";
           } else {
             target.hwnd = refreshed;
-            HWND confirmed = WaitFor021101Window(10, true);
-            if (!confirmed || confirmed != target.hwnd) {
-              result = L"JANELA_021101_NAO_ENCONTRADA:report-surface-changed-after-shortcut";
+            HWND confirmed = WaitFor021101Window(10, false);
+            if (!confirmed || confirmed != target.hwnd || !HasPromaxDocumentSurface(target.hwnd)) {
+              result = L"JANELA_021101_NAO_ENCONTRADA:promax-surface-changed-after-shortcut";
             } else {
               result = Fill021101(target.hwnd, values) ? L"ok" :
                   L"021101-filter-controls-not-found:" + COUNT021101_ISSUE;
