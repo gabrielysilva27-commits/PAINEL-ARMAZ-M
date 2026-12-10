@@ -518,6 +518,44 @@ async function failAgentJob(node:any,b:any){
   return{ok:true,requeued:!!req}
 }
 
+async function deferAgentJob(node:any,b:any){
+  const requestId=Number(b.request_id),runId=Number(b.run_id);
+  if(!Number.isInteger(requestId)||!Number.isInteger(runId))throw new Error("Execução do agente inválida.");
+  const now=new Date().toISOString();
+  const reason=clean(b.reason,120)||"desktop-active-before-export";
+  const message="Adiada sem erro: "+reason+". O computador voltou a ser usado; a tarefa permanece pendente.";
+  const {data:req,error:qe}=await db.from("receiving_pull_sync_requests")
+    .select("id").eq("id",requestId).eq("status","running").eq("claimed_by_node_id",node.id).maybeSingle();
+  if(qe)throw qe;
+  if(!req)return{ok:true,requeued:false,reason:"not-owned"};
+
+  const {data:run,error:re}=await db.from("receiving_pull_agent_runs")
+    .select("id").eq("id",runId).eq("agent_node_id",node.id).eq("status","running").maybeSingle();
+  if(re)throw re;
+  if(!run)throw new Error("Execução do agente não encontrada.");
+
+  const {data:released,error:ue}=await db.from("receiving_pull_sync_requests").update({
+    status:"pending",started_at:null,completed_at:null,claimed_by_node_id:null,
+    lease_expires_at:null,message
+  }).eq("id",requestId).eq("status","running").eq("claimed_by_node_id",node.id).select("id").maybeSingle();
+  if(ue)throw ue;
+  if(!released)return{ok:true,requeued:false,reason:"already-released"};
+
+  // Preserve an audit record without triggering the one-hour scheduled cadence.
+  const {error:runError}=await db.from("receiving_pull_agent_runs").update({
+    status:"failed",started_at:null,completed_at:null,message
+  }).eq("id",runId).eq("agent_node_id",node.id).eq("status","running");
+  if(runError)throw runError;
+
+  await db.from("receiving_pull_agent_nodes").update({
+    status:"online",last_seen_at:now,last_error:null,cooldown_until:null,updated_at:now
+  }).eq("id",node.id);
+  await db.from("receiving_pull_agent").update({
+    status:"online",updated_at:now
+  }).eq("id",1);
+  return{ok:true,requeued:true,request_id:requestId,reason};
+}
+
 async function agentPull031120PreferredNode(){
   const {data:owner}=await db.from("receiving_pull_031120_state").select("agent_node_id").eq("status","running").gt("updated_at",new Date(Date.now()-30*60000).toISOString()).order("updated_at",{ascending:false}).limit(1).maybeSingle();
   if(owner){const {data:ownerNode}=await db.from("receiving_pull_agent_nodes").select("slot_code").eq("id",owner.agent_node_id).eq("active",true).maybeSingle();if(ownerNode)return ownerNode.slot_code;}
@@ -652,7 +690,7 @@ Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:headers(req)});if(req.method!=="POST")return json(req,{error:"Método não permitido."},405);
  try{
   const b=await body(req),a=clean(b.action,60);
-  if(["agent_poll","agent_ping","agent_heartbeat","agent_complete","agent_fail","agent_update_manifest","agent_update_state","agent_update_file","agent_oor_status","agent_oor_scan_state","agent_oor_diagnostic","agent_oor_import","agent_031120_status","agent_031120_import","agent_031120_state","agent_report_031120_import","agent_inventory_count_force_ack"].includes(a)){
+  if(["agent_poll","agent_ping","agent_heartbeat","agent_complete","agent_fail","agent_defer","agent_update_manifest","agent_update_state","agent_update_file","agent_oor_status","agent_oor_scan_state","agent_oor_diagnostic","agent_oor_import","agent_031120_status","agent_031120_import","agent_031120_state","agent_report_031120_import","agent_inventory_count_force_ack"].includes(a)){
     const node=await pullAgentAuth(req);if(!node)return json(req,{error:"Agente Puxada não autorizado."},401);
     if(a==="agent_ping"){const updated=await touchAgentNode(node,b);return json(req,{node:{id:updated.id,slot_code:updated.slot_code,display_name:updated.display_name,hostname:updated.hostname,status:updated.status,calibration_ready:updated.calibration_ready,inventory_count_force_requested:(updated.capabilities||[]).includes("INVENTORY_COUNT_FORCE_RUN")},agent:await getAgentStatus()})}
     if(a==="agent_inventory_count_force_ack")return json(req,await ackInventoryCountForce(node));
@@ -660,6 +698,7 @@ Deno.serve(async(req:Request)=>{
     if(a==="agent_heartbeat")return json(req,{result:await heartbeatAgentJob(node,b)});
     if(a==="agent_complete")return json(req,{result:await finishAgentJob(node,b)});
     if(a==="agent_fail")return json(req,{result:await failAgentJob(node,b)});
+    if(a==="agent_defer")return json(req,{result:await deferAgentJob(node,b)});
     if(a==="agent_update_manifest")return json(req,await agentUpdateManifest(node,b));
     if(a==="agent_update_state")return json(req,{result:await agentUpdateState(node,b)});
     if(a==="agent_update_file")return json(req,await agentUpdateFile(node,b));
