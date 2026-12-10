@@ -41,21 +41,6 @@ function sleep(ms) {
 
 const backfill031120=require('./lib/backfill031120');
 const IDLE_REQUIRED_MS = 30000;
-async function waitForQuietComputer(stopping) {
-  let lastReason = "";
-  while (!stopping()) {
-    const unlocked = existingEdge.desktopUnlocked();
-    const idle = existingEdge.idleMilliseconds();
-    if (unlocked && idle !== null && idle >= IDLE_REQUIRED_MS) return true;
-    const reason = unlocked
-      ? "Puxada aguardando 30 segundos sem uso do mouse ou teclado."
-      : "Puxada aguardando o desbloqueio da sessão Windows.";
-    if (reason !== lastReason) log(reason);
-    lastReason = reason;
-    await sleep(5000);
-  }
-  return false;
-}
 
 function loadConfig() {
   if (!fs.existsSync(CONFIG_PATH)) {
@@ -306,6 +291,19 @@ async function main() {
         continue;
       }
 
+      // The desktop was already idle before claiming the job. Recheck once to
+      // cover the race where the operator resumes input between poll() and export.
+      // Never wait here: a claimed job must not monopolize the main scheduler.
+      const stillQuiet = existingEdge.desktopUnlocked() &&
+        (existingEdge.idleMilliseconds() ?? 0) >= IDLE_REQUIRED_MS;
+      if (!stillQuiet) {
+        await api.defer({request_id:job.request_id,run_id:job.run_id,reason:"desktop-active-before-export"});
+        log("Sincronizacao " + job.request_id + " devolvida à fila: o computador voltou a ser usado.");
+        job = null;
+        await sleep(1000);
+        continue;
+      }
+
       log("Sincronizacao " + job.request_id + ": 020501 de " + job.date_from + " a " + job.date_to +
         (job.worker ? " · executando por " + job.worker.display_name + "." : "."));
 
@@ -318,7 +316,6 @@ async function main() {
       }, 60000);
 
       try {
-        if (!await waitForQuietComputer(() => stopping)) break;
         const csvPath = await promax.export020501(job, config, ROOT, parse020501);
         log("CSV exportado: " + csvPath);
 
