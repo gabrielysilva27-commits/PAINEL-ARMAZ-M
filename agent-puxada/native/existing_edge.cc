@@ -704,19 +704,16 @@ static bool FocusWindow(HWND hwnd) {
   return false;
 }
 static bool ActivatePromaxTab(HWND hwnd) {
-  wchar_t currentTitle[512] = {};
-  GetWindowTextW(hwnd, currentTitle, 512);
-  std::wstring active(currentTitle);
-  std::transform(active.begin(), active.end(), active.begin(), towlower);
-  if (active.find(L"promaxweb") != std::wstring::npos) return true;
-  // The live MSHTML document is authoritative when Edge hides its IE-mode tab label.
-  if (HasPromaxDocumentSurface(hwnd)) return true;
+  if (!hwnd || !IsWindow(hwnd) || !HasForeground(hwnd)) return false;
 
+  RECT promaxTab = {};
+  bool tabFound = false;
+  bool selected = false;
+  bool selectionKnown = false;
   IUIAutomation* automation = nullptr;
   IUIAutomationElement* root = nullptr;
   IUIAutomationCondition* condition = nullptr;
   IUIAutomationElementArray* elements = nullptr;
-  bool activated = false;
   if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
       IID_IUIAutomation, reinterpret_cast<void**>(&automation))) && automation &&
       SUCCEEDED(automation->ElementFromHandle(hwnd, &root)) && root &&
@@ -724,7 +721,8 @@ static bool ActivatePromaxTab(HWND hwnd) {
       SUCCEEDED(root->FindAll(TreeScope_Descendants, condition, &elements)) && elements) {
     int count = 0;
     elements->get_Length(&count);
-    for (int i = 0; i < count && !activated; ++i) {
+    int candidates = 0;
+    for (int i = 0; i < count && i < 2500; ++i) {
       IUIAutomationElement* item = nullptr;
       if (FAILED(elements->GetElement(i, &item)) || !item) continue;
       CONTROLTYPEID type = 0;
@@ -736,18 +734,56 @@ static bool ActivatePromaxTab(HWND hwnd) {
           rect.right > rect.left && rect.bottom > rect.top) {
         std::wstring name(raw, SysStringLen(raw));
         std::transform(name.begin(), name.end(), name.begin(), towlower);
-        if (name.find(L"promaxweb") != std::wstring::npos)
-          activated = ClickPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+        if (name.find(L"promaxweb") != std::wstring::npos) {
+          ++candidates;
+          VARIANT value;
+          VariantInit(&value);
+          const HRESULT property = item->GetCurrentPropertyValue(
+              UIA_SelectionItemIsSelectedPropertyId, &value);
+          const bool hasSelectedState = SUCCEEDED(property) && value.vt == VT_BOOL;
+          const bool isSelected = hasSelectedState && value.boolVal == VARIANT_TRUE;
+          if (!tabFound || isSelected) {
+            promaxTab = rect;
+            tabFound = true;
+            selectionKnown = hasSelectedState;
+            selected = isSelected;
+          }
+          VariantClear(&value);
+        }
       }
       if (raw) SysFreeString(raw);
       item->Release();
     }
+    // Several same-named Promax tabs are ambiguous unless UIA identifies
+    // exactly one selected tab. Do not click a background/duplicate tab.
+    if (candidates > 1 && (!selectionKnown || !selected)) tabFound = false;
   }
   if (elements) elements->Release();
   if (condition) condition->Release();
   if (root) root->Release();
   if (automation) automation->Release();
-  return activated;
+
+  // Titles are not authoritative: Edge can keep "PromaxWeb" in the frame
+  // caption while another tab is actually selected. Require either the live
+  // Promax IE document or the unique visible shortcut controls.
+  if (!tabFound) {
+    return HasPromaxDocumentSurface(hwnd) || FindShortcutControls(hwnd).found;
+  }
+
+  if (!selected) {
+    if (!ClickPoint((promaxTab.left + promaxTab.right) / 2,
+        (promaxTab.top + promaxTab.bottom) / 2)) return false;
+    Sleep(350);
+  }
+
+  // Verify the active tab by its live IE-mode document or by the unique
+  // shortcut input/OK pair before allowing any text to be entered.
+  for (int attempt = 0; attempt < 12; ++attempt) {
+    if (!HasForeground(hwnd)) return false;
+    if (HasPromaxDocumentSurface(hwnd) || FindShortcutControls(hwnd).found) return true;
+    Sleep(200);
+  }
+  return false;
 }
 static bool ReadString(napi_env env, napi_value object, const char* key, std::wstring* out, size_t maxLength = 40) {
   napi_value value;
@@ -2703,7 +2739,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       SetProcessDPIAware();
       const bool countStage = stage==L"filters021101" || stage==L"csv021101" ||
           stage==L"pdf021101" || stage==L"close021101";
-      const bool ocpStage=stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||countStage;
+      const bool ocpStage=stage==L"shortcut021101"||stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||countStage;
       if(ocpStage){MSG message={};PeekMessageW(&message,nullptr,0,0,PM_NOREMOVE);}
       if (stage == L"save") {
         result = SaveDialog(savePath);
@@ -2808,14 +2844,14 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           // time to settle. Never fall back to the pre-focus HWND: Edge can
           // switch tabs while the page is navigating, leaving that handle
           // alive but with an empty accessibility tree.
-          HWND refreshed = WaitFor021101Window(40, false);
+          HWND refreshed = WaitFor021101Window(40, true);
           if (!refreshed) {
-            result = L"JANELA_021101_NAO_ENCONTRADA:promax-window-not-found-after-focus";
+            result = L"JANELA_021101_NAO_ENCONTRADA:report-surface-not-found-after-shortcut";
           } else {
             target.hwnd = refreshed;
-            HWND confirmed = WaitFor021101Window(10, false);
+            HWND confirmed = WaitFor021101Window(10, true);
             if (!confirmed || confirmed != target.hwnd) {
-              result = L"JANELA_021101_NAO_ENCONTRADA:promax-window-changed-after-focus";
+              result = L"JANELA_021101_NAO_ENCONTRADA:report-surface-changed-after-shortcut";
             } else {
               result = Fill021101(target.hwnd, values) ? L"ok" :
                   L"021101-filter-controls-not-found:" + COUNT021101_ISSUE;
