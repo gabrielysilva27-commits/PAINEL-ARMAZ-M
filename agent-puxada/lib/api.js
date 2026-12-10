@@ -46,6 +46,10 @@ class AgentApi {
     return this.call("agent_fail", payload);
   }
 
+  defer(payload) {
+    return this.call("agent_defer", payload);
+  }
+
   updateManifest(info) {
     return this.call("agent_update_manifest", info);
   }
