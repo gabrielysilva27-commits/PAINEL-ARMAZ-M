@@ -18,7 +18,20 @@ function probe() {
       uiaElements: Math.max(0, Number(result.uiaElements) || 0),
       csvControls: Math.max(0, Number(result.csvControls) || 0),
       visualizeControls: Math.max(0, Number(result.visualizeControls) || 0),
-      windows:Array.isArray(result.windows)?result.windows.filter(x=>/^(?:OCP|HOME|STOCK|OTHER):enabled=[01]:foreground=[01]:owner_enabled=[01]$/.test(x)).slice(0,20):[],
+      count021101Windows: Math.max(0, Number(result.count021101Windows) || 0),
+      countActivePromaxWindows: Math.max(0, Number(result.countActivePromaxWindows) || 0),
+      countAreaLabels: Math.max(0, Number(result.countAreaLabels) || 0),
+      countSectorLabels: Math.max(0, Number(result.countSectorLabels) || 0),
+      countLocalLabels: Math.max(0, Number(result.countLocalLabels) || 0),
+      countZoneLabels: Math.max(0, Number(result.countZoneLabels) || 0),
+      countStreetLabels: Math.max(0, Number(result.countStreetLabels) || 0),
+      countAisleLabels: Math.max(0, Number(result.countAisleLabels) || 0),
+      countRackLabels: Math.max(0, Number(result.countRackLabels) || 0),
+      countAddressLabels: Math.max(0, Number(result.countAddressLabels) || 0),
+      countWarehouseLabels: Math.max(0, Number(result.countWarehouseLabels) || 0),
+      countDepositLabels: Math.max(0, Number(result.countDepositLabels) || 0),
+      countCountLabels: Math.max(0, Number(result.countCountLabels) || 0),
+      windows:Array.isArray(result.windows)?result.windows.filter(x=>/^(?:OCP|HOME|STOCK|COUNT|OTHER):enabled=[01]:foreground=[01]:owner_enabled=[01]$/.test(x)).slice(0,20):[],
       layout: Array.isArray(result.layout) ? result.layout.filter(x => /^(?:H)?\d+:[ECKB]:-?\d+:-?\d+:\d+:\d+$/.test(x)).slice(0, 90) : []
     };
   } catch (_) {
