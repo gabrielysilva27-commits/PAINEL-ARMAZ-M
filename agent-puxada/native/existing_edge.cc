@@ -2714,9 +2714,14 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut021101";
       TargetWindow target = { nullptr, shortcutStage, -1, {} };
       if (countStage) {
-        // Initial filter lookup waits for the actual report controls instead
-        // of accepting a title-only Edge window during page navigation.
-        target.hwnd = WaitFor021101Window(stage==L"filters021101" ? 60 : 10, true);
+        // The active Promax tab can retain a generic Edge/PromaxWeb title in
+        // IE mode even after the report shortcut has opened. For the filter
+        // stage, accept the active Promax window as a candidate and let
+        // Fill021101 prove the complete filter set before entering any value.
+        // CSV/PDF stages still require an identified report window.
+        target.hwnd = WaitFor021101Window(
+            stage==L"filters021101" ? 60 : 10,
+            stage==L"filters021101" ? false : true);
       } else if(stage==L"filters030519"||stage==L"csv030519"||stage==L"generate030519"||stage==L"close030519"){
         HWND report=nullptr;EnumWindows(FindABCSalesWindow,reinterpret_cast<LPARAM>(&report));target.hwnd=report;
       } else if (stage == L"filters03023601" || stage == L"csv03023601" || stage==L"close03023601") {
@@ -2803,14 +2808,14 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           // time to settle. Never fall back to the pre-focus HWND: Edge can
           // switch tabs while the page is navigating, leaving that handle
           // alive but with an empty accessibility tree.
-          HWND refreshed = WaitFor021101Window(40, true);
+          HWND refreshed = WaitFor021101Window(40, false);
           if (!refreshed) {
-            result = L"JANELA_021101_NAO_ENCONTRADA:surface-not-ready-after-focus";
+            result = L"JANELA_021101_NAO_ENCONTRADA:promax-window-not-found-after-focus";
           } else {
             target.hwnd = refreshed;
-            HWND confirmed = WaitFor021101Window(10, true);
+            HWND confirmed = WaitFor021101Window(10, false);
             if (!confirmed || confirmed != target.hwnd) {
-              result = L"JANELA_021101_NAO_ENCONTRADA:surface-changed-after-focus";
+              result = L"JANELA_021101_NAO_ENCONTRADA:promax-window-changed-after-focus";
             } else {
               result = Fill021101(target.hwnd, values) ? L"ok" :
                   L"021101-filter-controls-not-found:" + COUNT021101_ISSUE;
