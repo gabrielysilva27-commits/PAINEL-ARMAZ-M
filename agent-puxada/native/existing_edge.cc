@@ -1902,6 +1902,13 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
                 [&](const VisibleControl& field) { return sameRect(field, addressFields[0]); });
         if (addressAnchorsPair) area = geometryArea;
         else area = FieldsFor021101AreaByAddressAnchor(controls, deposit, addressFields, window);
+      } else if (ruaLabels == 0 && addressFieldLabels == 0 &&
+                 noCompetingAlias && !hasAlias(L"posicao")) {
+        // Some Promax builds omit the Area caption entirely from both UIA
+        // and MSAA. In that case, resolve Area only as the unique pair of
+        // editable controls aligned with the Deposit Initial/Final columns
+        // on the next row below Deposit. Never pick unanchored controls.
+        area = FieldsFor021101AreaByGeometry(controls, deposit, window);
       }
     }
     // If Promax omits the Deposit captions, anchor that pair to the exact
