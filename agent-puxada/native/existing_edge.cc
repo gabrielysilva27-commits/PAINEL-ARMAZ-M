@@ -767,7 +767,9 @@ static bool ActivatePromaxTab(HWND hwnd) {
   // caption while another tab is actually selected. Require either the live
   // Promax IE document or the unique visible shortcut controls.
   if (!tabFound) {
-    return HasPromaxDocumentSurface(hwnd) || FindShortcutControls(hwnd).found;
+    // The live foreground MSHTML document is the fallback when Edge does
+    // not expose a TabItem in UI Automation. Do not trust the frame title.
+    return HasPromaxDocumentSurface(hwnd);
   }
 
   if (!selected) {
@@ -780,7 +782,7 @@ static bool ActivatePromaxTab(HWND hwnd) {
   // shortcut input/OK pair before allowing any text to be entered.
   for (int attempt = 0; attempt < 12; ++attempt) {
     if (!HasForeground(hwnd)) return false;
-    if (HasPromaxDocumentSurface(hwnd) || FindShortcutControls(hwnd).found) return true;
+    if (HasPromaxDocumentSurface(hwnd)) return true;
     Sleep(200);
   }
   return false;
