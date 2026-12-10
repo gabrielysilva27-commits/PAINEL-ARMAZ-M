@@ -588,6 +588,7 @@ struct Find021101WindowState {
   HWND hwnd = nullptr;
   int score = -1;
   bool requireReport = false;
+  bool fastReportOnly = false;
 };
 static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
   if (!IsWindowVisible(hwnd)) return TRUE;
@@ -605,13 +606,26 @@ static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
       name.find(L"conciliação da contagem") != std::wstring::npos ||
       name.find(L"02.11.01") != std::wstring::npos;
   const bool documentMatch = !titleMatch && Has021101PromaxDocument(hwnd);
-  // Prefer a form structurally identified through UIA/MSAA over the generic
-  // Promax home tab. This avoids selecting the browser shell when the report
-  // opens in another tab but Edge keeps the same top-level frame title.
+
+  // Fast report polling is used after the shortcut has been submitted. Do
+  // not enumerate every UIA/MSAA control on every Edge window in this loop.
+  // The visible report title or the exact Promax IE document URL is enough
+  // to select a candidate; Fill021101 validates all filters before typing.
+  if (state->fastReportOnly) {
+    if (!titleMatch && !documentMatch) return TRUE;
+    int score = titleMatch ? 300 : 200;
+    if (HasForeground(hwnd)) score += 50;
+    if (IsWindowEnabled(hwnd)) score += 10;
+    if (score > state->score) {
+      state->hwnd = hwnd;
+      state->score = score;
+    }
+    return TRUE;
+  }
+
+  // For non-fast lookups (e.g. initial shortcut selection), the structural
+  // form probe is still available to distinguish a generic home tab.
   const bool formMatch = !titleMatch && !documentMatch && LooksLike021101Form(hwnd);
-  // A generic PromaxWeb home tab is a valid shortcut-entry target, but it is
-  // never a valid report target. When requireReport is set, demand direct
-  // evidence that the 02.11.01 report/document/form has actually opened.
   if (state->requireReport && !titleMatch && !documentMatch && !formMatch)
     return TRUE;
 
@@ -642,6 +656,7 @@ static HWND WaitFor021101Window(int attempts, bool requireReport = false) {
   for (int i = 0; i < attempts; ++i) {
     Find021101WindowState state;
     state.requireReport = requireReport;
+    state.fastReportOnly = requireReport;
     EnumWindows(Find021101Window, reinterpret_cast<LPARAM>(&state));
     if (state.hwnd && state.hwnd == previous) return state.hwnd;
     previous = state.hwnd;
@@ -2825,8 +2840,11 @@ static napi_value Act(napi_env env, napi_callback_info info) {
                 EnumWindows(Find031120Window, reinterpret_cast<LPARAM>(&report031120));
                 if (report031120) { result = L"ok"; break; }
               } else if (stage == L"shortcut021101") {
-                HWND report = WaitFor021101Window(2, true);
-                if (report) { result = L"ok"; break; }
+                // One bounded wait with a title/document-only probe. Avoid
+                // nested full window enumerations while the IE report opens.
+                HWND report = WaitFor021101Window(45, true);
+                if (report) result = L"ok";
+                break;
               } else {
                 TargetWindow report = { nullptr, false, -1, {} };
                 EnumWindows(FindTarget, reinterpret_cast<LPARAM>(&report));
