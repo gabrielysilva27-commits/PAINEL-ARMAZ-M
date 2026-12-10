@@ -1125,6 +1125,21 @@ static BOOL CALLBACK FindOCPWindow(HWND hwnd, LPARAM raw) {
 
 static bool FillReport(HWND hwnd, const std::wstring* values) {
   auto controls = Controls(hwnd);
+  bool hasVisualize = false;
+  const VisibleControl* back = nullptr;
+  for (const auto& control : controls) {
+    if (control.type == UIA_ButtonControlTypeId && Contains(control.name, L"visualizar"))
+      hasVisualize = true;
+    if (control.type == UIA_ButtonControlTypeId && control.name == L"voltar")
+      back = &control;
+  }
+  // A previous 02.05.01 export can leave the results grid open. Return only
+  // when the filter action is absent and a real Voltar button is present.
+  if (!hasVisualize && back) {
+    if (!ClickControl(*back)) return false;
+    Sleep(1400);
+    controls = Controls(hwnd);
+  }
   std::vector<VisibleControl> edits;
   std::vector<VisibleControl> combos;
   std::vector<VisibleControl> visualizes;
@@ -1301,7 +1316,51 @@ static std::wstring Read031120Value(const VisibleControl& control) {
   }
   return value;
 }
+static bool Set031120ValueWithUIA(const VisibleControl& control, const std::wstring& value) {
+  IUIAutomation* automation = nullptr;
+  IUIAutomationElement* element = nullptr;
+  IUIAutomationValuePattern* pattern = nullptr;
+  bool updated = false;
+  const POINT point = {
+    (control.rect.left + control.rect.right) / 2,
+    (control.rect.top + control.rect.bottom) / 2
+  };
+
+  if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+      IID_IUIAutomation, reinterpret_cast<void**>(&automation))) && automation &&
+      SUCCEEDED(automation->ElementFromPoint(point, &element)) && element &&
+      SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
+          IID_IUIAutomationValuePattern, reinterpret_cast<void**>(&pattern))) && pattern) {
+    BOOL readOnly = TRUE;
+    // Use the control's native accessibility value pattern before sending
+    // simulated keystrokes. IE-mode inputs can accept keyboard events while
+    // failing to commit the edited value back to the page.
+    if (SUCCEEDED(pattern->get_CurrentIsReadOnly(&readOnly)) && !readOnly &&
+        SUCCEEDED(element->SetFocus())) {
+      BSTR requested = SysAllocStringLen(value.c_str(), static_cast<UINT>(value.size()));
+      if (requested) {
+        const HRESULT setResult = pattern->SetValue(requested);
+        SysFreeString(requested);
+        if (SUCCEEDED(setResult)) {
+          Sleep(120);
+          if (Read031120Value(control) == value &&
+              Key(VK_TAB) && Key(VK_TAB, true)) {
+            Sleep(180);
+            updated = Read031120Value(control) == value;
+          }
+        }
+      }
+    }
+  }
+
+  if (pattern) pattern->Release();
+  if (element) element->Release();
+  if (automation) automation->Release();
+  return updated;
+}
+
 static bool Fill031120Control(const VisibleControl& control, const std::wstring& value) {
+  if (Set031120ValueWithUIA(control, value)) return true;
   for (int attempt=0; attempt<2; ++attempt) {
     if (!ClickControl(control)) return false;
     Sleep(120);
@@ -2478,8 +2537,10 @@ static bool FillOCP(HWND hwnd,const std::wstring* values) {
     if(Contains(Read031120Value(c),L"Central")||Contains(Read031120Value(c),L"central")){central=true;break;}
   }
   if(!central){OCP_FILTER_ISSUE=L"warehouse";return false;}
-  OCP_FILTER_ISSUE=L"map-value-readback";
-  return Fill031120Control(maps[0],values[0]) && Fill031120Control(maps[1],values[1]);
+  OCP_FILTER_ISSUE=L"map-from-readback";
+  if (!Fill031120Control(maps[0],values[0])) return false;
+  OCP_FILTER_ISSUE=L"map-to-readback";
+  return Fill031120Control(maps[1],values[1]);
 }
 
 #include "abc_sales.inc"
