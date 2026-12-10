@@ -1125,6 +1125,21 @@ static BOOL CALLBACK FindOCPWindow(HWND hwnd, LPARAM raw) {
 
 static bool FillReport(HWND hwnd, const std::wstring* values) {
   auto controls = Controls(hwnd);
+  bool hasVisualize = false;
+  const VisibleControl* back = nullptr;
+  for (const auto& control : controls) {
+    if (control.type == UIA_ButtonControlTypeId && Contains(control.name, L"visualizar"))
+      hasVisualize = true;
+    if (control.type == UIA_ButtonControlTypeId && control.name == L"voltar")
+      back = &control;
+  }
+  // A previous 02.05.01 export can leave the results grid open. Return only
+  // when the filter action is absent and a real Voltar button is present.
+  if (!hasVisualize && back) {
+    if (!ClickControl(*back)) return false;
+    Sleep(1400);
+    controls = Controls(hwnd);
+  }
   std::vector<VisibleControl> edits;
   std::vector<VisibleControl> combos;
   std::vector<VisibleControl> visualizes;
