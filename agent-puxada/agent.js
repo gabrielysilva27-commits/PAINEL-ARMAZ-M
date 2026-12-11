@@ -170,6 +170,7 @@ async function main() {
 
   let last031120Check = 0;
   let last031120Run = 0;
+  let consecutive031120Failures = 0;
   let lastInventoryCountsCheck = 0;
   async function maybeSyncInventoryCounts(force) {
     if (!force && Date.now() - lastInventoryCountsCheck < 5 * 60 * 1000) return;
@@ -202,22 +203,32 @@ async function main() {
       const state = await api.pull031120Status();
       task = state && state.pull031120;
       if (!task || !task.enabled || task.complete || !task.date_from) return;
-      if (!force && !task.force_run && Date.now()-last031120Run<60*60*1000) return;
-      if (!task.force_run) {
-        const unlocked = existingEdge.desktopUnlocked();
-        const idle = existingEdge.idleMilliseconds();
-        if (!unlocked || idle === null || idle < IDLE_REQUIRED_MS) {
-          log("Recebimento 03.11.20 aguardando 30 segundos sem uso do computador.");
-          return;
-        }
-      } else {
-        log("Recebimento 03.11.20: FORCE_RUN ativo; ignorando gate de inatividade para este teste.");
+      // Failed report recovery uses progressive retries (5, 10, 20, 40, then
+      // 60 minutes). A retry is never allowed to bypass the desktop safety gate.
+      const retryDelay = consecutive031120Failures > 0
+        ? Math.min(60*60*1000, 5*60*1000*Math.pow(2, consecutive031120Failures-1))
+        : 0;
+      if (!force && Date.now()-last031120Run<retryDelay) return;
+
+      const unlocked = existingEdge.desktopUnlocked();
+      const idle = existingEdge.idleMilliseconds();
+      if (!unlocked || idle === null || idle < IDLE_REQUIRED_MS) {
+        log("Recebimento 03.11.20 aguardando 30 segundos sem uso do computador.");
+        return;
       }
+      if (task.force_run) {
+        log("Recebimento 03.11.20: solicitação prioritária recebida; trava de 30 segundos mantida.");
+      }
+
       last031120Run=Date.now();
-      const coverage=await backfill031120.run({api,promax,config,root:ROOT,parse:parse031120,log,task});
+      // Do not let a stale FORCE_RUN flag bypass local CSV-recovery rules.
+      const safeTask = Object.assign({}, task, { force_run: false });
+      const coverage=await backfill031120.run({api,promax,config,root:ROOT,parse:parse031120,log,task:safeTask});
+      consecutive031120Failures = 0;
       log("03.11.20 concluído: "+coverage.months.length+" mês(es) com registros; "+coverage.unavailable.length+" mês(es) a verificar.");
     } catch (e) {
-      last031120Run = Date.now(); // automatic retries follow the hourly report cadence
+      last031120Run = Date.now();
+      consecutive031120Failures = Math.min(consecutive031120Failures + 1, 5);
       const message = e && e.message ? e.message : String(e);
       await api.pull031120State({
         status:"error",stage:"failed",date_from:task&&task.date_from||null,date_to:task&&task.date_to||null,error:message
