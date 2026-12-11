@@ -22,8 +22,8 @@ const CAIXARIA=[
   {id:"CX7",capacity:12,label:"RGB / Caixaria · Curva C + AP1L · 2P",codes:[]},
 ];
 const FRONT=[
-  {id:"PF1",capacity:7,label:"Brahma Chopp Lata 473 · SKU 20150 · 1P"},
-  {id:"PF2",capacity:7,label:"Guaravita 290ml · SKU 22209 · 1P"},
+  {id:"PF1",capacity:7,label:"Brahma Chopp Lata 473 · SKU 20150 · 7 posições"},
+  {id:"PF2",capacity:7,label:"Guaravita 290ml · SKU 22209 · 7 posições"},
 ];
 const MAIN=[
   {id:"R1",capacity:13,label:"Águas",preferred:"water",zone:"water"},
@@ -105,7 +105,6 @@ async function filterEligible(rows:any[]){const mkp=await marketplaceSet();const
 
 function makeSlot(x:any,pos:number,streetId:string){return {position:pos,street_id:streetId,sku_code:x.sku_code,sku_name:x.sku_name,curve_class:x.curve_class,family_label:x.family_label||familyLabel(x),volume_hl:n(x.volume_hl),rank:x.rank};}
 function fullFixedStreet(pool:any[],street:any){const cap=street.capacity||SLOTS;const x=pool[0];const slots=Array(cap).fill(null);if(x)for(let i=0;i<cap;i++)slots[i]=makeSlot(x,i+1,street.id);return {...street,capacity:cap,used:x?cap:0,slots,description:street.label,skus:x?[{sku_code:x.sku_code,count:cap}]:[]};}
-function singleFixedSlotStreet(item:any,street:any){const cap=street.capacity||SLOTS,slots=Array(cap).fill(null);if(item)slots[0]=makeSlot(item,1,street.id);return {...street,capacity:cap,used:item?1:0,slots,description:street.label,skus:item?[{sku_code:item.sku_code,count:1}]:[]};}
 function fillSegmentedStreet(street:any,segments:any[]){
   const cap=street.capacity||SLOTS,slots=Array(cap).fill(null),counts=new Map<string,number>(),overflow:any[]=[];
   let cursor=0;
@@ -181,7 +180,7 @@ function buildPhysicalPlan(items:any[],excluded:any={}){
   const pf1Product=byCode.get("20150")||null,pf2Product=byCode.get("22209")||null;
   if(pf1Product)reserved.add(pf1Product.sku_code);
   if(pf2Product)reserved.add(pf2Product.sku_code);
-  const front=[singleFixedSlotStreet(pf1Product,FRONT[0]),singleFixedSlotStreet(pf2Product,FRONT[1])];
+  const front=[fullFixedStreet(pf1Product,FRONT[0]),fullFixedStreet(pf2Product,FRONT[1])];
 
   const available=rows.filter(x=>!reserved.has(x.sku_code));
   const classified=available.filter(x=>preferredLane(x));
@@ -230,7 +229,7 @@ function buildPhysicalPlan(items:any[],excluded:any={}){
   if(uniqueOverflow.length&&!issues.length)issues.push(`${uniqueOverflow.length} SKU(s) sem vaga física compatível`);
   const feasible=issues.length===0&&uniqueOverflow.length===0;
   const audit={feasible,eligible_skus:rows.length,excluded,flow_skus:flowItems.length,flow_capacity:FLOW_SKU_CAPACITY,overflow_skus:uniqueOverflow.length,cross_lane_moves:spillCount,issues};
-  return {items:rows,plan:{method_version:METHOD_VERSION,total_streets:TOTAL_STREETS,total_slots:TOTAL_SLOTS,used_slots:allStreets.reduce((s,x)=>s+x.used,0),caixaria,front,main,flow:{items:flowItems,sku_capacity:FLOW_SKU_CAPACITY,pallets:FLOW_SKU_CAPACITY,columns:FLOW_RACK_COLUMNS,rows:FLOW_RACK_ROWS},overflow:uniqueOverflow,audit,feasible,principles:["CX1 fica integralmente com Brahma 1L (SKU 1695)","CX5 recebe o antigo conteúdo da CX7","CX7 recebe 2 posições de AP1L e uma posição por SKU RGB/Caixaria de Curva C da R7, sem duplicidades","RGB/Caixaria de Curva C sai da R7; One-Way permanece na R7","R8 assume os produtos de Long Neck da antiga R6; R6 assume PET 1L/1,5L","R2 e R3 trocam PET 500 e PET 200ml","R4 e R5 trocam Lata 473 e Lata 350/269","Flow Rack possui 20 posições, em duas colunas de 10","PF1 possui 7 vagas com apenas 1 palete do SKU 20150","PF2 possui 7 vagas com apenas 1 palete do SKU 22209","SKU 9320 (Brahma Chopp Lata 473) fica no picking na R4","SKUs descontinuados 29604 e 19164 são excluídos da distribuição","Rua simples R1 exclusiva de Águas","Duplas mantêm as capacidades físicas existentes","Marketplace, barris e BAGs não entram no Picking","Flow Rack recebe somente a cauda extrema da Curva C","Todo SKU elegível recebe 1 vaga antes de duplicar alto giro","Excesso de uma rua pode usar a rua irmã da mesma dupla antes de ser considerado inviável"]}};
+  return {items:rows,plan:{method_version:METHOD_VERSION,total_streets:TOTAL_STREETS,total_slots:TOTAL_SLOTS,used_slots:allStreets.reduce((s,x)=>s+x.used,0),caixaria,front,main,flow:{items:flowItems,sku_capacity:FLOW_SKU_CAPACITY,pallets:FLOW_SKU_CAPACITY,columns:FLOW_RACK_COLUMNS,rows:FLOW_RACK_ROWS},overflow:uniqueOverflow,audit,feasible,principles:["CX1 fica integralmente com Brahma 1L (SKU 1695)","CX5 recebe o antigo conteúdo da CX7","CX7 recebe 2 posições de AP1L e uma posição por SKU RGB/Caixaria de Curva C da R7, sem duplicidades","RGB/Caixaria de Curva C sai da R7; One-Way permanece na R7","R8 assume os produtos de Long Neck da antiga R6; R6 assume PET 1L/1,5L","R2 e R3 trocam PET 500 e PET 200ml","R4 e R5 trocam Lata 473 e Lata 350/269","Flow Rack possui 20 posições, em duas colunas de 10","PF1 possui 7 posições preenchidas pelo SKU 20150","PF2 possui 7 posições preenchidas pelo SKU 22209","SKU 9320 (Brahma Chopp Lata 473) fica no picking na R4","SKUs descontinuados 29604 e 19164 são excluídos da distribuição","Rua simples R1 exclusiva de Águas","Duplas mantêm as capacidades físicas existentes","Marketplace, barris e BAGs não entram no Picking","Flow Rack recebe somente a cauda extrema da Curva C","Todo SKU elegível recebe 1 vaga antes de duplicar alto giro","Excesso de uma rua pode usar a rua irmã da mesma dupla antes de ser considerado inviável"]}};
 }
 
 async function getCatalogMap(codes:string[]){const map=new Map<string,any>();for(let i=0;i<codes.length;i+=150){const {data,error}=await db.from("product_catalog").select("sku_code,sku_name,packaging,family_siv,factor_hecto_commercial,boxes_per_pallet,subtype").in("sku_code",codes.slice(i,i+150));if(error)throw error;for(const r of data||[])map.set(String(r.sku_code),r);}return map;}
