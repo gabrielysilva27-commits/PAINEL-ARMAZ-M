@@ -1,5 +1,5 @@
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function layoutPrintDocument({mapHtml,month,usedSlots,overflow=0}){
+export function layoutPrintDocument({mapHtml,month,usedSlots,totalSlots=209,overflow=0}){
  if(!/^\d{4}-\d{2}$/.test(month)||!mapHtml)throw new Error('Carregue um mês do layout antes de imprimir.');
  const [year,number]=month.split('-');
  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Layout do Picking '+escape(number+'/'+year)+'</title><style>'+`
@@ -14,7 +14,7 @@ export function layoutPrintDocument({mapHtml,month,usedSlots,overflow=0}){
  .picking-slot{width:46px;height:19px;display:flex;justify-content:center;align-items:center;border:1px solid #fff8;font-size:10px;font-weight:700;overflow:hidden;opacity:1!important}.picking-slot.empty{background:#f1f5f9;border:1px solid #dbe3ed}.picking-slot.empty:after{content:'·';color:#94a3b8}
  .croqui-corridor{height:32px;margin:0;border:0;background:white}.croqui-bottom{display:flex;justify-content:flex-end;gap:32px;align-items:flex-start}.croqui-flow{border-right:5px solid #f47a20}.croqui-flow .picking-slot{border-bottom:1px solid #64748b}.croqui-caption{font-size:11px;line-height:1.35;margin:12px 0 0}.print-note{font-size:10px;margin:8px 0 0;color:#586575}
  @media print{*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
- `+'</style></head><body><section class="sheet"><div class="content"><header class="print-heading"><div><h1>Layout do Picking · '+escape(number+'/'+year)+'</h1><p class="subtitle">Mapa completo · 18 ruas · '+escape(usedSlots)+' / 207 vagas de rua ocupadas · Flow Rack complementar</p></div><div class="legend"><span><i class="a"></i>Curva A</span><span><i class="b"></i>Curva B</span><span><i class="c"></i>Curva C</span></div></header>'+mapHtml+'<p class="print-note">'+(overflow?escape(overflow)+' SKUs sem posição: consultar revisão de capacidade no painel. · ':'')+'Impressão do mapa completo, sem recorte dos filtros de família ou curva.</p></div></section></body></html>';
+ `+'</style></head><body><section class="sheet"><div class="content"><header class="print-heading"><div><h1>Layout do Picking · '+escape(number+'/'+year)+'</h1><p class="subtitle">Mapa completo · 18 ruas · '+escape(usedSlots)+' / '+escape(totalSlots)+' vagas de rua ocupadas · Flow Rack complementar</p></div><div class="legend"><span><i class="a"></i>Curva A</span><span><i class="b"></i>Curva B</span><span><i class="c"></i>Curva C</span></div></header>'+mapHtml+'<p class="print-note">'+(overflow?escape(overflow)+' SKUs sem posição: consultar revisão de capacidade no painel. · ':'')+'Impressão do mapa completo, sem recorte dos filtros de família ou curva.</p></div></section></body></html>';
 }
 export function printPickingLayout(snapshot){
  const html=layoutPrintDocument(snapshot);
