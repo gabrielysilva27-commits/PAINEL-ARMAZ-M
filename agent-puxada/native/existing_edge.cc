@@ -200,33 +200,99 @@ static bool HasPromaxDocumentSurface(HWND hwnd) {
   return state.found;
 }
 
-struct StockMovementDocumentState { bool found = false; };
-static BOOL CALLBACK FindStockMovementDocumentChild(HWND child, LPARAM raw) {
+struct PromaxReportDocumentState {
+  bool stockMovement = false;
+  bool report031120 = false;
+};
+
+// The Edge frame title is not stable while a Promax report changes from its
+// filter form to the results grid. Identify the live authenticated MSHTML
+// document locally by its own title or by the report's known field headers.
+// Never return page text or field values to the agent process or telemetry.
+static BOOL CALLBACK FindPromaxReportDocumentChild(HWND child, LPARAM raw) {
   if (ClassName(child) != L"Internet Explorer_Server") return TRUE;
   IHTMLDocument2* document = GetHtmlDocumentFromWindow(child);
   if (!document) return TRUE;
-  bool matched = false;
+  PromaxReportDocumentState* state =
+      reinterpret_cast<PromaxReportDocumentState*>(raw);
   if (IsPromax(document)) {
     BSTR rawTitle = nullptr;
-    if (SUCCEEDED(document->get_title(&rawTitle)) && rawTitle) {
-      std::wstring title(rawTitle, SysStringLen(rawTitle));
-      SysFreeString(rawTitle);
-      std::transform(title.begin(), title.end(), title.begin(), towlower);
-      matched = title.find(L"movimenta") != std::wstring::npos &&
-          title.find(L"estoque") != std::wstring::npos;
+    std::wstring title;
+    if (SUCCEEDED(document->get_title(&rawTitle)) && rawTitle)
+      title.assign(rawTitle, SysStringLen(rawTitle));
+    if (rawTitle) SysFreeString(rawTitle);
+    const std::wstring normalizedTitle = NormalizeProbeLabel(title);
+    state->stockMovement = state->stockMovement ||
+        (normalizedTitle.find(L"movimentacao") != std::wstring::npos &&
+         normalizedTitle.find(L"estoque") != std::wstring::npos);
+    state->report031120 = state->report031120 ||
+        normalizedTitle.find(L"planilhadeacompanhamento") != std::wstring::npos ||
+        normalizedTitle.find(L"031120") != std::wstring::npos;
+
+    // Read body text only when the document title is generic. This is used
+    // solely for report identity, and is never persisted or transmitted.
+    if (!state->stockMovement || !state->report031120) {
+      IHTMLElement* body = nullptr;
+      if (SUCCEEDED(document->get_body(&body)) && body) {
+        BSTR rawText = nullptr;
+        if (SUCCEEDED(body->get_innerText(&rawText)) && rawText) {
+          std::wstring text(rawText, SysStringLen(rawText));
+          SysFreeString(rawText);
+          if (text.size() > 40000) text.resize(40000);
+          const std::wstring normalized = NormalizeProbeLabel(text);
+
+          if (!state->stockMovement) {
+            const bool reportHeading =
+                normalized.find(L"movimentacaodoestoque") != std::wstring::npos;
+            const bool supplier = normalized.find(L"fornec") != std::wstring::npos ||
+                normalized.find(L"fornecedor") != std::wstring::npos;
+            const bool documentNo = normalized.find(L"docum") != std::wstring::npos ||
+                normalized.find(L"documento") != std::wstring::npos;
+            const bool item = normalized.find(L"item") != std::wstring::npos;
+            const bool operation = normalized.find(L"operacao") != std::wstring::npos;
+            const bool unit = normalized.find(L"unidade") != std::wstring::npos ||
+                normalized.find(L"unid") != std::wstring::npos;
+            const bool quantity = normalized.find(L"qtdeentrada") != std::wstring::npos ||
+                normalized.find(L"quantidadeentrada") != std::wstring::npos;
+            const int headers = static_cast<int>(supplier) +
+                static_cast<int>(documentNo) + static_cast<int>(item) +
+                static_cast<int>(operation) + static_cast<int>(unit) +
+                static_cast<int>(quantity);
+            state->stockMovement = reportHeading ||
+                (supplier && documentNo && item && operation && headers >= 5);
+          }
+
+          if (!state->report031120) {
+            const bool date = normalized.find(L"data") != std::wstring::npos;
+            const bool vehicle = normalized.find(L"veiculo") != std::wstring::npos;
+            const bool map = normalized.find(L"mapa") != std::wstring::npos;
+            const bool classification = normalized.find(L"classificacao") != std::wstring::npos;
+            const bool visualize = normalized.find(L"visualizar") != std::wstring::npos;
+            const bool resultGrid = normalized.find(L"fase") != std::wstring::npos ||
+                normalized.find(L"entradacdd") != std::wstring::npos ||
+                normalized.find(L"puxada") != std::wstring::npos;
+            const bool filterForm = classification && date && vehicle && map && visualize;
+            state->report031120 = normalized.find(L"planilhadeacompanhamento") !=
+                std::wstring::npos || (date && vehicle && map && resultGrid) || filterForm;
+          }
+        }
+        body->Release();
+      }
     }
   }
   document->Release();
-  if (matched) {
-    reinterpret_cast<StockMovementDocumentState*>(raw)->found = true;
-    return FALSE;
-  }
   return TRUE;
 }
+static PromaxReportDocumentState ReadPromaxReportDocument(HWND hwnd) {
+  PromaxReportDocumentState state;
+  EnumChildWindows(hwnd, FindPromaxReportDocumentChild, reinterpret_cast<LPARAM>(&state));
+  return state;
+}
 static bool HasStockMovementDocument(HWND hwnd) {
-  StockMovementDocumentState state;
-  EnumChildWindows(hwnd, FindStockMovementDocumentChild, reinterpret_cast<LPARAM>(&state));
-  return state.found;
+  return ReadPromaxReportDocument(hwnd).stockMovement;
+}
+static bool Has031120PromaxDocument(HWND hwnd) {
+  return ReadPromaxReportDocument(hwnd).report031120;
 }
 
 
@@ -521,7 +587,16 @@ static BOOL CALLBACK FindTarget(HWND hwnd, LPARAM raw) {
   const bool reportMatch = reportTitleMatch || HasStockMovementDocument(hwnd);
   if (!target->home) {
     if (!reportMatch) return TRUE;
-    target->hwnd = hwnd; target->score = 1; return FALSE;
+    // A report may keep a generic Edge frame title after Visualizar. Prefer
+    // the exact report title, then the visible foreground window, and never
+    // select an arbitrary Promax tab for the CSV action.
+    const int score = (reportTitleMatch ? 500 : 250) +
+        (HasForeground(hwnd) ? 1000 : 0) + (IsWindowEnabled(hwnd) ? 10 : 0);
+    if (!target->hwnd || score > target->score) {
+      target->hwnd = hwnd;
+      target->score = score;
+    }
+    return TRUE;
   }
 
   bool automated = false;
@@ -1116,16 +1191,22 @@ static bool OpenShortcut(HWND hwnd, const std::wstring& reportCode = L"02.05.01"
   return controls.found && EnterShortcut(controls, reportCode);
 }
 static BOOL CALLBACK Find031120Window(HWND hwnd, LPARAM raw) {
-  if (!IsWindowVisible(hwnd) || ClassName(hwnd) != L"Chrome_WidgetWin_1") return TRUE;
+  const std::wstring windowClass = ClassName(hwnd);
+  if (!IsWindowVisible(hwnd) ||
+      (windowClass != L"Chrome_WidgetWin_1" && windowClass != L"IEFrame")) return TRUE;
   wchar_t title[512] = {};
   GetWindowTextW(hwnd, title, 512);
-  std::wstring name(title);
-  std::transform(name.begin(), name.end(), name.begin(), towlower);
-  if (name.find(L"planilha de acompanhamento") != std::wstring::npos ||
-      name.find(L"03.11.20") != std::wstring::npos) {
-    *reinterpret_cast<HWND*>(raw) = hwnd;
-    return FALSE;
-  }
+  const std::wstring name = NormalizeProbeLabel(title);
+  const bool titleMatch = name.find(L"planilhadeacompanhamento") != std::wstring::npos ||
+      name.find(L"031120") != std::wstring::npos;
+  const bool documentMatch = !titleMatch && Has031120PromaxDocument(hwnd);
+  if (!titleMatch && !documentMatch) return TRUE;
+
+  // Prefer the window the operator can actually see when multiple Promax
+  // windows are open. Explicit report title outranks document-signature match.
+  HWND* chosen = reinterpret_cast<HWND*>(raw);
+  if (!*chosen || HasForeground(hwnd) ||
+      (!IsWindowEnabled(*chosen) && IsWindowEnabled(hwnd))) *chosen = hwnd;
   return TRUE;
 }
 
@@ -2571,10 +2652,13 @@ static bool Select031120Mapa(const VisibleControl& control) {
   std::transform(selected.begin(), selected.end(), selected.begin(), towlower);
   return selected == L"mapa";
 }
+static thread_local std::wstring REPORT_031120_ISSUE;
 static bool Fill031120ByGeometry(HWND hwnd, const std::wstring* values) {
   RECT r = {};
+  REPORT_031120_ISSUE = L"geometry-window-rect";
   if (!GetWindowRect(hwnd, &r)) return false;
   const int w = r.right-r.left, h = r.bottom-r.top;
+  REPORT_031120_ISSUE = L"geometry-window-size";
   if (w < 700 || h < 500) return false;
 
   auto px = [&](double x){ return r.left + static_cast<int>(w*x + 0.5); };
@@ -2584,16 +2668,23 @@ static bool Fill031120ByGeometry(HWND hwnd, const std::wstring* values) {
   };
 
   // Coordenadas normalizadas da tela 03.11.20 validada pela operação:
-  // Classificação=M​​apa; pares Data e Veículo; botão Visualizar.
-  if (!Select031120Mapa(control(0.308,0.358)) ||
-      !Fill031120Control(control(0.690,0.350),values[0]) ||
-      !Fill031120Control(control(0.855,0.350),values[1]) ||
-      !Fill031120Control(control(0.690,0.388),values[2]) ||
-      !Fill031120Control(control(0.855,0.388),values[3])) return false;
+  // Classificação=Mapa; pares Data e Veículo; botão Visualizar.
+  REPORT_031120_ISSUE = L"geometry-classification";
+  if (!Select031120Mapa(control(0.308,0.358))) return false;
+  REPORT_031120_ISSUE = L"geometry-date-from";
+  if (!Fill031120Control(control(0.690,0.350),values[0])) return false;
+  REPORT_031120_ISSUE = L"geometry-date-to";
+  if (!Fill031120Control(control(0.855,0.350),values[1])) return false;
+  REPORT_031120_ISSUE = L"geometry-vehicle-from";
+  if (!Fill031120Control(control(0.690,0.388),values[2])) return false;
+  REPORT_031120_ISSUE = L"geometry-vehicle-to";
+  if (!Fill031120Control(control(0.855,0.388),values[3])) return false;
+  REPORT_031120_ISSUE = L"geometry-visualize";
   return ClickPoint(px(0.924), py(0.824));
 }
 
 static bool Fill031120(HWND hwnd, const std::wstring* values) {
+  REPORT_031120_ISSUE = L"controls";
   auto controls = Controls(hwnd);
   // Annual export leaves the result page open. Return to its filter form
   // before trying to fill any fields; otherwise coordinates target the report.
@@ -2610,6 +2701,7 @@ static bool Fill031120(HWND hwnd, const std::wstring* values) {
   }
   std::vector<VisibleControl> edits, combos, visualizes;
   RECT window = {};
+  REPORT_031120_ISSUE = L"window-rect";
   if (!GetWindowRect(hwnd, &window)) return false;
   for (const auto& c : controls) {
     if (c.type == UIA_EditControlTypeId) edits.push_back(c);
@@ -2631,7 +2723,11 @@ static bool Fill031120(HWND hwnd, const std::wstring* values) {
     std::sort(row.begin(), row.end(), [](const VisibleControl& a, const VisibleControl& b){return a.rect.left < b.rect.left;});
     if (row.size() >= 2) pairs.push_back({row[0],row[1]});
   }
-  if (pairs.size() < 2 || visualizes.empty()) return Fill031120ByGeometry(hwnd, values);
+  if (pairs.size() < 2 || visualizes.empty()) {
+    REPORT_031120_ISSUE = L"edit-pairs-" + std::to_wstring(pairs.size()) +
+        L"-visualize-" + std::to_wstring(visualizes.size());
+    return Fill031120ByGeometry(hwnd, values);
+  }
   const auto& date = pairs[0];
   const auto& vehicle = pairs[1];
 
@@ -2642,17 +2738,30 @@ static bool Fill031120(HWND hwnd, const std::wstring* values) {
       classification = &cb; break;
     }
   }
-  if (!classification) return Fill031120ByGeometry(hwnd, values);
+  if (!classification) {
+    REPORT_031120_ISSUE = L"classification-combo";
+    return Fill031120ByGeometry(hwnd, values);
+  }
 
   const VisibleControl* visualize = nullptr;
   for (const auto& b : visualizes)
     if (!visualize || b.rect.top > visualize->rect.top) visualize = &b;
-  if (!visualize) return Fill031120ByGeometry(hwnd, values);
+  if (!visualize) {
+    REPORT_031120_ISSUE = L"visualize-button";
+    return Fill031120ByGeometry(hwnd, values);
+  }
 
-  if (!Select031120Mapa(*classification) ||
-      !Fill031120Control(date[0], values[0]) || !Fill031120Control(date[1], values[1]) ||
-      !Fill031120Control(vehicle[0], values[2]) || !Fill031120Control(vehicle[1], values[3]))
-    return false; // Never generate or fall back to unverified filters.
+  REPORT_031120_ISSUE = L"classification-readback";
+  if (!Select031120Mapa(*classification)) return false;
+  REPORT_031120_ISSUE = L"date-from-readback";
+  if (!Fill031120Control(date[0], values[0])) return false;
+  REPORT_031120_ISSUE = L"date-to-readback";
+  if (!Fill031120Control(date[1], values[1])) return false;
+  REPORT_031120_ISSUE = L"vehicle-from-readback";
+  if (!Fill031120Control(vehicle[0], values[2])) return false;
+  REPORT_031120_ISSUE = L"vehicle-to-readback";
+  if (!Fill031120Control(vehicle[1], values[3])) return false;
+  REPORT_031120_ISSUE = L"visualize-click";
   return ClickControl(*visualize);
 }
 
@@ -3015,7 +3124,8 @@ static napi_value Act(napi_env env, napi_callback_info info) {
         } else if (stage == L"filters") {
           result = FillReport(target.hwnd, values) ? L"ok" : L"filter-controls-not-found";
         } else if (stage == L"filters031120") {
-          result = Fill031120(target.hwnd, values) ? L"ok" : L"031120-filter-controls-not-found";
+          result = Fill031120(target.hwnd, values) ? L"ok" :
+              L"031120-filter-controls-not-found:" + REPORT_031120_ISSUE;
         } else if (stage == L"filters03023601") {
           result=FillOCP(target.hwnd,values)?L"ok":L"03023601-filter-controls-not-found:"+OCP_FILTER_ISSUE;
         } else if (stage == L"filters021101") {
