@@ -14,7 +14,19 @@ function safeTarget(value){
   if(!v || v.split("/").some(p=>!p||p==="."||p==="..") || !/^(app|driver)\/[A-Za-z0-9._/-]+$/.test(v)) throw new Error("Destino inválido: "+value);
   return v;
 }
-function copyFile(src,dst){ fs.mkdirSync(path.dirname(dst),{recursive:true}); fs.copyFileSync(src,dst); }
+async function copyFile(src,dst){
+  fs.mkdirSync(path.dirname(dst),{recursive:true});
+  let lastError=null;
+  for(let attempt=0;attempt<60;attempt++){
+    try{fs.copyFileSync(src,dst);return;}
+    catch(error){
+      lastError=error;
+      if(!["EBUSY","EPERM","EACCES"].includes(error&&error.code)||attempt===59) throw error;
+      await sleep(500);
+    }
+  }
+  throw lastError||new Error("Falha ao copiar arquivo da atualização.");
+}
 function log(base,msg){
   try{
     const p=path.join(base,"data","update.log");
@@ -33,7 +45,14 @@ function restart(launcher,base){
   if(!stage||!base||!launcher||!version) process.exit(2);
   let applied=[], backup="", rolledBack=false;
   try{
-    for(let i=0;i<120 && pidAlive(parent);i++) await sleep(250);
+    let parentExited=!(parent>0);
+    if(parent>0){
+      const waitStarted=Date.now();
+      while(pidAlive(parent) && Date.now()-waitStarted<240000) await sleep(250);
+      parentExited=!pidAlive(parent);
+      if(!parentExited) throw new Error("AGENT_PROCESS_STILL_RUNNING_AFTER_240S: processo "+parent+" manteve arquivos nativos carregados; nenhuma substituição foi iniciada.");
+      await sleep(500);
+    }
 
     const manifest=JSON.parse(fs.readFileSync(path.join(stage,"manifest.json"),"utf8"));
     const files=Array.isArray(manifest.files)?manifest.files:[];
@@ -59,9 +78,9 @@ function restart(launcher,base){
     for(const file of changedFiles){
       const rel=safeTarget(file.target), src=path.join(stage,rel), dst=path.join(base,rel), bak=path.join(backup,rel);
       const existed=fs.existsSync(dst);
-      if(existed) copyFile(dst,bak);
+      if(existed) await copyFile(dst,bak);
       applied.push({rel,existed});
-      copyFile(src,dst);
+      await copyFile(src,dst);
     }
 
     log(base,"Arquivos da versão "+version+" aplicados. Validando...");
@@ -85,11 +104,12 @@ function restart(launcher,base){
   }catch(e){
     log(base||process.cwd(),"Falha no atualizador: "+(e&&e.stack||e));
     for(const x of applied.reverse()){
-      try{const dst=path.join(base,x.rel),bak=path.join(backup,x.rel);if(x.existed) copyFile(bak,dst);else fs.rmSync(dst,{force:true});}
+      try{const dst=path.join(base,x.rel),bak=path.join(backup,x.rel);if(x.existed) await copyFile(bak,dst);else fs.rmSync(dst,{force:true});}
       catch(rollbackError){log(base,"Falha ao restaurar "+x.rel+": "+rollbackError.message);}
     }
     try{fs.writeFileSync(path.join(base,"data","last-update.json"),JSON.stringify({version,status:"failed",error:String(e.message||e),updated_at:new Date().toISOString()}));}catch{}
-    try{if(launcher)restart(launcher,base||process.cwd());}catch{}
+    if(parentExited){try{if(launcher)restart(launcher,base||process.cwd());}catch{}}
+    else log(base||process.cwd(),"Reinício automático suprimido porque o processo anterior ainda está ativo.");
     process.exit(4);
   }
 })();
