@@ -5,9 +5,11 @@ import { createClient } from "jsr:@supabase/supabase-js@2.57.4";
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 const cors={"Access-Control-Allow-Origin":"https://painel-armaz-m.gabrielysilva27.workers.dev","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type, x-session-token, x-bo-token","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json; charset=utf-8"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:cors});
-const METHOD_VERSION="picking-layout-physical-v8";
+const METHOD_VERSION="picking-layout-physical-v9";
 const SLOTS=12;
-const FLOW_SKU_CAPACITY=24;
+const FLOW_SKU_CAPACITY=20;
+const FLOW_RACK_COLUMNS=2;
+const FLOW_RACK_ROWS=FLOW_SKU_CAPACITY/FLOW_RACK_COLUMNS;
 
 const CAIXARIA=[
   {id:"CX1",capacity:12,label:"Brahma 1L",codes:["1695"]},
@@ -24,21 +26,21 @@ const FRONT=[
 ];
 const MAIN=[
   {id:"R1",capacity:13,label:"Águas",preferred:"water",zone:"water"},
-  {id:"R2",capacity:12,label:"GT / GVTN · PET 500",preferred:"pet500",zone:"small_pet"},
-  {id:"R3",capacity:12,label:"PET 200ml",preferred:"pet200",zone:"small_pet"},
-  {id:"R4",capacity:12,label:"Lata 350 / 269",preferred:"can350",zone:"cans"},
-  {id:"R5",capacity:12,label:"Lata 473",preferred:"can473",zone:"cans"},
-  {id:"R6",capacity:12,label:"Long Neck",preferred:"longneck",zone:"glass"},
+  {id:"R2",capacity:12,label:"PET 200ml",preferred:"pet200",zone:"small_pet"},
+  {id:"R3",capacity:12,label:"GT / GVTN · PET 500",preferred:"pet500",zone:"small_pet"},
+  {id:"R4",capacity:12,label:"Lata 473",preferred:"can473",zone:"cans"},
+  {id:"R5",capacity:12,label:"Lata 350 / 269",preferred:"can350",zone:"cans"},
+  {id:"R6",capacity:12,label:"PET 1L / 1,5L",preferred:"pet1_15",zone:"large_pet"},
   {id:"R7",capacity:12,label:"OW + CX / 600ml",preferred:"owcx",zone:"glass"},
-  {id:"R8",capacity:13,label:"PET 1L / 1,5L",preferred:"pet1_15",zone:"large_pet"},
+  {id:"R8",capacity:13,label:"Long Neck",preferred:"longneck",zone:"glass"},
   {id:"R9",capacity:13,label:"PET 2L / 3L",preferred:"pet2_3",zone:"large_pet"},
 ];
 const ZONES=[
   {id:"water",label:"Águas",streets:["R1"]},
   {id:"small_pet",label:"PET pequeno",streets:["R2","R3"]},
   {id:"cans",label:"Latas",streets:["R4","R5"]},
-  {id:"glass",label:"Vidro / OW",streets:["R6","R7"]},
-  {id:"large_pet",label:"PET grande",streets:["R8","R9"]},
+  {id:"glass",label:"Vidro / OW",streets:["R8","R7"]},
+  {id:"large_pet",label:"PET grande",streets:["R6","R9"]},
 ];
 const TOTAL_STREETS=CAIXARIA.length+FRONT.length+MAIN.length;
 const TOTAL_SLOTS=[...CAIXARIA,...FRONT,...MAIN].reduce((s,x)=>s+Number(x.capacity||SLOTS),0);
@@ -190,12 +192,26 @@ function buildPhysicalPlan(items:any[],excluded:any={}){
   if(knownOtherHigh.length)issues.push(`${knownOtherHigh.length} SKU(s) A/B sem rua física compatível`);
 
   const flowChosen:any[]=[];const flowSet=new Set<string>();
-  for(const zone of ZONES){const zitems=classified.filter(x=>zoneForLane(preferredLane(x))===zone.id);const excess=Math.max(0,zitems.length-zoneCapacity(zone.id));if(!excess)continue;const cs=zitems.filter(x=>x.curve_class==="C").sort((a,b)=>n(a.volume_hl)-n(b.volume_hl)||b.rank-a.rank);if(cs.length<excess)issues.push(`${zone.label}: ${zitems.length} SKUs para ${zoneCapacity(zone.id)} vagas e não há Curva C suficiente para aliviar a zona`);for(const x of cs.slice(0,Math.min(excess,cs.length))){if(!flowSet.has(x.sku_code)){flowSet.add(x.sku_code);flowChosen.push(x);}}}
-  for(const x of knownOtherC.sort((a,b)=>n(a.volume_hl)-n(b.volume_hl)||b.rank-a.rank)){if(flowChosen.length>=FLOW_SKU_CAPACITY)break;flowSet.add(x.sku_code);flowChosen.push(x);}
+  for(const zone of ZONES){
+    const zitems=classified.filter(x=>zoneForLane(preferredLane(x))===zone.id);
+    const excess=Math.max(0,zitems.length-zoneCapacity(zone.id));
+    if(!excess)continue;
+    const cs=zitems.filter(x=>x.curve_class==="C").sort((a,b)=>n(a.volume_hl)-n(b.volume_hl)||b.rank-a.rank);
+    if(cs.length<excess)issues.push(`${zone.label}: ${zitems.length} SKUs para ${zoneCapacity(zone.id)} vagas e não há Curva C suficiente para aliviar a zona`);
+    for(const x of cs.slice(0,Math.min(excess,cs.length))){
+      if(flowChosen.length>=FLOW_SKU_CAPACITY)break;
+      if(!flowSet.has(x.sku_code)){flowSet.add(x.sku_code);flowChosen.push(x);}
+    }
+  }
+  for(const x of knownOtherC.sort((a,b)=>n(a.volume_hl)-n(b.volume_hl)||b.rank-a.rank)){
+    if(flowChosen.length>=FLOW_SKU_CAPACITY)break;
+    if(!flowSet.has(x.sku_code)){flowSet.add(x.sku_code);flowChosen.push(x);}
+  }
   const cPool=classified.filter(x=>x.curve_class==="C"&&!flowSet.has(x.sku_code)).sort((a,b)=>n(a.volume_hl)-n(b.volume_hl)||b.rank-a.rank);
-  for(const x of cPool){if(flowChosen.length>=FLOW_SKU_CAPACITY)break;flowSet.add(x.sku_code);flowChosen.push(x);}
-  if(flowChosen.length>FLOW_SKU_CAPACITY)issues.push(`Flow Rack exige ${flowChosen.length} SKUs para capacidade de ${FLOW_SKU_CAPACITY}`);
-
+  for(const x of cPool){
+    if(flowChosen.length>=FLOW_SKU_CAPACITY)break;
+    if(!flowSet.has(x.sku_code)){flowSet.add(x.sku_code);flowChosen.push(x);}
+  }
   const mainCandidates=classified.filter(x=>!flowSet.has(x.sku_code));const mainById=new Map<string,any>();let spillCount=0;const placedMain=new Set<string>();
   for(const zone of ZONES){const zitems=mainCandidates.filter(x=>zoneForLane(preferredLane(x))===zone.id);if(zitems.length>zoneCapacity(zone.id))issues.push(`${zone.label}: ${zitems.length} SKUs após Flow Rack para ${zoneCapacity(zone.id)} vagas`);const alloc=allocateZone(zone.id,zitems);spillCount+=alloc.spill_count;for(const st of alloc.streets)mainById.set(st.id,st);for(const c of alloc.placed)placedMain.add(c);}
   const main=MAIN.map(st=>mainById.get(st.id)||fillMainStreet(st,[]));
@@ -215,7 +231,7 @@ function buildPhysicalPlan(items:any[],excluded:any={}){
   if(uniqueOverflow.length&&!issues.length)issues.push(`${uniqueOverflow.length} SKU(s) sem vaga física compatível`);
   const feasible=issues.length===0&&uniqueOverflow.length===0;
   const audit={feasible,eligible_skus:rows.length,excluded,flow_skus:flowItems.length,flow_capacity:FLOW_SKU_CAPACITY,overflow_skus:uniqueOverflow.length,cross_lane_moves:spillCount,issues};
-  return {items:rows,plan:{method_version:METHOD_VERSION,total_streets:TOTAL_STREETS,total_slots:TOTAL_SLOTS,used_slots:allStreets.reduce((s,x)=>s+x.used,0),caixaria,front,main,flow:{items:flowItems,sku_capacity:FLOW_SKU_CAPACITY,pallets:12},overflow:uniqueOverflow,audit,feasible,principles:["CX1 fica integralmente com Brahma 1L (SKU 1695)","CX5 recebe o antigo conteúdo da CX7","CX7 recebe 2 posições de AP1L e uma posição por SKU RGB/Caixaria de Curva C da R7, sem duplicidades","RGB/Caixaria de Curva C sai da R7; One-Way permanece na R7","Rua simples R1 exclusiva de Águas","Dupla de 13 vagas reservada a PET 1L/1,5L e PET 2L/3L","Duplas de 12 agrupam PET pequeno, Latas e Vidro/OW","Marketplace, barris e BAGs não entram no Picking","Flow Rack recebe somente a cauda extrema da Curva C","Todo SKU elegível recebe 1 vaga antes de duplicar alto giro","Excesso de uma rua pode usar a rua irmã da mesma dupla antes de ser considerado inviável"]}};
+  return {items:rows,plan:{method_version:METHOD_VERSION,total_streets:TOTAL_STREETS,total_slots:TOTAL_SLOTS,used_slots:allStreets.reduce((s,x)=>s+x.used,0),caixaria,front,main,flow:{items:flowItems,sku_capacity:FLOW_SKU_CAPACITY,pallets:FLOW_SKU_CAPACITY,columns:FLOW_RACK_COLUMNS,rows:FLOW_RACK_ROWS},overflow:uniqueOverflow,audit,feasible,principles:["CX1 fica integralmente com Brahma 1L (SKU 1695)","CX5 recebe o antigo conteúdo da CX7","CX7 recebe 2 posições de AP1L e uma posição por SKU RGB/Caixaria de Curva C da R7, sem duplicidades","RGB/Caixaria de Curva C sai da R7; One-Way permanece na R7","R8 assume os produtos de Long Neck da antiga R6; R6 assume PET 1L/1,5L","R2 e R3 trocam PET 500 e PET 200ml","R4 e R5 trocam Lata 473 e Lata 350/269","Flow Rack possui 20 posições, em duas colunas de 10","Rua simples R1 exclusiva de Águas","Duplas mantêm as capacidades físicas existentes","Marketplace, barris e BAGs não entram no Picking","Flow Rack recebe somente a cauda extrema da Curva C","Todo SKU elegível recebe 1 vaga antes de duplicar alto giro","Excesso de uma rua pode usar a rua irmã da mesma dupla antes de ser considerado inviável"]}};
 }
 
 async function getCatalogMap(codes:string[]){const map=new Map<string,any>();for(let i=0;i<codes.length;i+=150){const {data,error}=await db.from("product_catalog").select("sku_code,sku_name,packaging,family_siv,factor_hecto_commercial,boxes_per_pallet,subtype").in("sku_code",codes.slice(i,i+150));if(error)throw error;for(const r of data||[])map.set(String(r.sku_code),r);}return map;}
