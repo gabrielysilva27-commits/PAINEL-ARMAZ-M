@@ -43,9 +43,8 @@ function restart(launcher,base){
   const stage=arg("--stage"), base=arg("--base"), launcher=arg("--launcher"), version=arg("--version");
   const parent=Number(arg("--parent"));
   if(!stage||!base||!launcher||!version) process.exit(2);
-  let applied=[], backup="", rolledBack=false;
+  let applied=[], backup="", rolledBack=false, parentExited=!(parent>0);
   try{
-    let parentExited=!(parent>0);
     if(parent>0){
       const waitStarted=Date.now();
       while(pidAlive(parent) && Date.now()-waitStarted<240000) await sleep(250);
