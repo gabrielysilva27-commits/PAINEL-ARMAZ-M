@@ -180,7 +180,7 @@ function buildPhysicalPlan(items:any[],excluded:any={}){
   const pf1Product=byCode.get("20150")||null,pf2Product=byCode.get("22209")||null;
   if(pf1Product)reserved.add(pf1Product.sku_code);
   if(pf2Product)reserved.add(pf2Product.sku_code);
-  const front=[fullFixedStreet(pf1Product,FRONT[0]),fullFixedStreet(pf2Product,FRONT[1])];
+  const front=[fullFixedStreet(pf1Product?[pf1Product]:[],FRONT[0]),fullFixedStreet(pf2Product?[pf2Product]:[],FRONT[1])];
 
   const available=rows.filter(x=>!reserved.has(x.sku_code));
   const classified=available.filter(x=>preferredLane(x));
