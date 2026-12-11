@@ -223,8 +223,6 @@ function buildPhysicalPlan(items:any[],excluded:any={}){
   for(const x of knownOtherHigh)overflow.push({...x,reason:"Família sem rua compatível"});
   for(const x of mainCandidates)if(!placedMain.has(x.sku_code))overflow.push({...x,reason:"Capacidade física da família"});
   for(const x of knownOtherC)if(!flowSet.has(x.sku_code))overflow.push({...x,reason:"Flow Rack sem capacidade"});
-  for(const x of pf1.overflow)if(!placedMain.has(x.sku_code)&&!flowSet.has(x.sku_code))overflow.push({...x,reason:"Frente Brahma cheia; revisar Lata 473"});
-  for(const x of pf2.overflow)if(!placedMain.has(x.sku_code)&&!flowSet.has(x.sku_code))overflow.push({...x,reason:"Frente Guaravita cheia"});
 
   const allStreets=[...caixaria,...front,...main];const occurrence=new Map<string,number>();for(const st of allStreets)for(const s of st.slots)if(s)occurrence.set(s.sku_code,(occurrence.get(s.sku_code)||0)+1);for(const x of flowChosen)occurrence.set(x.sku_code,Math.max(1,occurrence.get(x.sku_code)||0));for(const x of rows)x.assigned_slots=occurrence.get(x.sku_code)||0;
   const flowItems=flowChosen.slice(0,FLOW_SKU_CAPACITY).sort((a,b)=>n(a.volume_hl)-n(b.volume_hl)||b.rank-a.rank).map(x=>({sku_code:x.sku_code,sku_name:x.sku_name,curve_class:x.curve_class,family_label:x.family_label,volume_hl:x.volume_hl,rank:x.rank,assigned_slots:1}));
