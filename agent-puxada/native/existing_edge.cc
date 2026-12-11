@@ -231,7 +231,7 @@ static BOOL CALLBACK FindPromaxReportDocumentChild(HWND child, LPARAM raw) {
 
     // Read body text only when the document title is generic. This is used
     // solely for report identity, and is never persisted or transmitted.
-    if (!state->stockMovement || !state->report031120) {
+    if (!state->stockMovement && !state->report031120) {
       IHTMLElement* body = nullptr;
       if (SUCCEEDED(document->get_body(&body)) && body) {
         BSTR rawText = nullptr;
@@ -281,7 +281,6 @@ static BOOL CALLBACK FindPromaxReportDocumentChild(HWND child, LPARAM raw) {
     }
   }
   document->Release();
-  if (state->stockMovement && state->report031120) return FALSE;
   return TRUE;
 }
 static PromaxReportDocumentState ReadPromaxReportDocument(HWND hwnd) {
