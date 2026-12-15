@@ -17,6 +17,7 @@ const desktopGate = require("./lib/desktop-gate");
 const updater = require("./lib/update");
 const inventoryCounts = require("./lib/inventory-counts");
 const inventoryCountDiagnostics = require("./lib/inventory-counts-diagnostics");
+const inventoryCountRetry = require("./lib/inventory-counts-retry");
 
 const ROOT = __dirname;
 const VERSION = require("./package.json").version;
@@ -115,7 +116,7 @@ async function main() {
       hostname: os.hostname(),
       agent_version: VERSION,
       updater_version: updater.UPDATER_VERSION,
-      capabilities: ["EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","OOR_020502_AUTO","INVENTORY_COUNTS_021101","USER_IDLE_GATE","INVENTORY_COUNT_STATUS_" + String(inventoryCountRuntimeStatus).toUpperCase().replace(/[^A-Z0-9_]/g, "_"), "INVENTORY_COUNT_ERROR_" + (inventoryCountRuntimeError || "NONE"), edgeAvailable ? "EDGE_NATIVE_AVAILABLE" : "EDGE_PROBE_UNAVAILABLE", desktopUnlocked ? "EDGE_DESKTOP_UNLOCKED" : "EDGE_DESKTOP_LOCKED", idleMs===null ? "EDGE_IDLE_UNKNOWN" : (idleMs < IDLE_REQUIRED_MS ? "EDGE_IDLE_LT_30S" : "EDGE_IDLE_GTE_30S"), config.inventoryCounts && config.inventoryCounts.enabled === false ? "INVENTORY_COUNTS_CONFIG_DISABLED" : "INVENTORY_COUNTS_CONFIG_ENABLED"],
+      capabilities: ["EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","OOR_020502_AUTO","INVENTORY_COUNTS_021101","USER_IDLE_GATE","INVENTORY_COUNT_STATUS_" + String(inventoryCountRuntimeStatus).toUpperCase().replace(/[^A-Z0-9_]/g, "_"), "INVENTORY_COUNT_ERROR_" + (inventoryCountRuntimeError || "NONE"), "INVENTORY_COUNT_FAILURES_" + String(inventoryCountConsecutiveFailures), nextInventoryCountsRetryAt > Date.now() ? "INVENTORY_COUNT_RETRY_IN_" + String(Math.ceil((nextInventoryCountsRetryAt - Date.now()) / 60000)) + "M" : "INVENTORY_COUNT_RETRY_READY", edgeAvailable ? "EDGE_NATIVE_AVAILABLE" : "EDGE_PROBE_UNAVAILABLE", desktopUnlocked ? "EDGE_DESKTOP_UNLOCKED" : "EDGE_DESKTOP_LOCKED", idleMs===null ? "EDGE_IDLE_UNKNOWN" : (idleMs < IDLE_REQUIRED_MS ? "EDGE_IDLE_LT_30S" : "EDGE_IDLE_GTE_30S"), config.inventoryCounts && config.inventoryCounts.enabled === false ? "INVENTORY_COUNTS_CONFIG_DISABLED" : "INVENTORY_COUNTS_CONFIG_ENABLED"],
       calibration_ready: calibrationReady,
       readiness_error: readinessError
     };
@@ -172,25 +173,52 @@ async function main() {
   let last031120Run = 0;
   let consecutive031120Failures = 0;
   let lastInventoryCountsCheck = 0;
+  let inventoryCountConsecutiveFailures = 0;
+  let nextInventoryCountsRetryAt = 0;
   async function maybeSyncInventoryCounts(force) {
-    if (!force && Date.now() - lastInventoryCountsCheck < 5 * 60 * 1000) return;
-    lastInventoryCountsCheck = Date.now();
+    const now = Date.now();
+    if (!force && now - lastInventoryCountsCheck < 5 * 60 * 1000) return;
+    if (!force && nextInventoryCountsRetryAt && now < nextInventoryCountsRetryAt) return;
+
+    // A remote force request may bypass the retry cadence, but never the
+    // 30-second unlocked-desktop safety gate.
+    const desktopStatus = desktopGate.status(existingEdge, IDLE_REQUIRED_MS);
+    if (desktopStatus !== "ready") {
+      inventoryCountRuntimeStatus = desktopStatus;
+      inventoryCountRuntimeError = "";
+      return;
+    }
+
+    lastInventoryCountsCheck = now;
     inventoryCountRuntimeStatus = "checking";
     inventoryCountRuntimeError = "";
     try {
       // Avoid a full synchronous Edge/UIA window scan before the inventory
-      // action. It can block the heartbeat and the command acknowledgement.
-      // The 02.11.01 action performs targeted window and filter validation.
+      // action. The report operation performs targeted validation on demand.
       const result = await inventoryCounts.syncDaily({config:config,promax:promax,existingEdge:existingEdge,root:ROOT,log:log,force:!!force});
       inventoryCountRuntimeStatus = result && result.status ? String(result.status) : "unknown";
       inventoryCountRuntimeError = "";
-      if (result && result.status === "saved") log("Conciliação 02.11.01 concluída para o depósito 6.");
-      else if (result && result.status === "already-saved") log("Conciliação 02.11.01: CSV e PDF do dia já existem; nenhuma sobrescrita necessária.");
+      if (result && result.status === "saved") {
+        inventoryCountConsecutiveFailures = 0;
+        nextInventoryCountsRetryAt = 0;
+        log("Conciliação 02.11.01 concluída para o depósito 6.");
+      } else if (result && result.status === "already-saved") {
+        inventoryCountConsecutiveFailures = 0;
+        nextInventoryCountsRetryAt = 0;
+        log("Conciliação 02.11.01: CSV e PDF do dia já existem; nenhuma sobrescrita necessária.");
+      } else if (result && ["desktop-active","desktop-locked","promax-not-ready","disabled","another-computer-running"].includes(result.status)) {
+        inventoryCountConsecutiveFailures = 0;
+        nextInventoryCountsRetryAt = 0;
+      }
     } catch (error) {
       const message = error && error.message ? error.message : String(error);
       inventoryCountRuntimeStatus = "error";
       inventoryCountRuntimeError = inventoryCountDiagnostics.inventoryCountErrorCode(message);
-      log("Falha na conciliação diária 02.11.01 [" + inventoryCountRuntimeError + "]: " + message, true);
+      inventoryCountConsecutiveFailures = Math.min(inventoryCountConsecutiveFailures + 1, 12);
+      const retryDelay = inventoryCountRetry.retryDelayMs(inventoryCountConsecutiveFailures);
+      nextInventoryCountsRetryAt = Date.now() + retryDelay;
+      log("Falha na conciliação diária 02.11.01 [" + inventoryCountRuntimeError + "]: " + message +
+        ". Nova tentativa em " + Math.ceil(retryDelay / 60000) + " minuto(s).", true);
     }
   }
 
@@ -263,12 +291,17 @@ async function main() {
       if (Date.now()-lastBackgroundPing>=30000) {
         lastBackgroundPing=Date.now();
         const pingResult = await api.ping(await info()).catch(e=>{log("Estado do agente: "+e.message,true);return null;});
-        if (pingResult && pingResult.node && pingResult.node.inventory_count_force_requested && existingEdge.desktopUnlocked()) {
-          log("02.11.01: comando remoto de execução forçada recebido; sessão desbloqueada, iniciando agora.");
+        if (pingResult && pingResult.node && pingResult.node.inventory_count_force_requested &&
+            desktopGate.status(existingEdge, IDLE_REQUIRED_MS) === "ready") {
+          log("02.11.01: comando remoto recebido; desktop desbloqueado e ocioso por 30 segundos.");
           await maybeSyncInventoryCounts(true);
           log("02.11.01: resultado da execução forçada = " + inventoryCountRuntimeStatus +
             (inventoryCountRuntimeError ? " · " + inventoryCountRuntimeError : "") + ".");
-          await api.inventoryCountForceAck().catch(e=>log("Falha ao confirmar consumo do comando 02.11.01: "+e.message,true));
+          // Keep the force flag pending if the operator resumed activity between
+          // the preflight check and the report action.
+          if (!["desktop-active","desktop-locked"].includes(inventoryCountRuntimeStatus)) {
+            await api.inventoryCountForceAck().catch(e=>log("Falha ao confirmar consumo do comando 02.11.01: "+e.message,true));
+          }
           await api.ping(await info()).catch(e=>log("Falha ao publicar resultado imediato da 02.11.01: "+e.message,true));
         }
       }
