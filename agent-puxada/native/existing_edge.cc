@@ -1234,7 +1234,7 @@ static bool SetShortcutValue(const RECT& rect, const std::wstring& value,
         SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
             IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
         legacy) {
-      LONG role = 0;
+      DWORD role = 0;
       const bool legacyEditable = SUCCEEDED(legacy->get_CurrentRole(&role)) &&
           (role == ROLE_SYSTEM_TEXT || role == ROLE_SYSTEM_COMBOBOX);
       if (legacyEditable && SUCCEEDED(legacy->SetValue(value.c_str()))) {
@@ -1295,7 +1295,7 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
       SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
           IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
       legacy) {
-    LONG role = 0;
+    DWORD role = 0;
     buttonControl = SUCCEEDED(legacy->get_CurrentRole(&role)) &&
         role == ROLE_SYSTEM_PUSHBUTTON;
   }
@@ -1313,11 +1313,11 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
         SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
             IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
         legacy) {
-      LONG role = 0;
+      DWORD role = 0;
       if (SUCCEEDED(legacy->get_CurrentRole(&role)) && role == ROLE_SYSTEM_PUSHBUTTON)
         invoked = SUCCEEDED(legacy->DoDefaultAction());
     } else if (!invoked && legacy) {
-      LONG role = 0;
+      DWORD role = 0;
       if (SUCCEEDED(legacy->get_CurrentRole(&role)) && role == ROLE_SYSTEM_PUSHBUTTON)
         invoked = SUCCEEDED(legacy->DoDefaultAction());
     }
