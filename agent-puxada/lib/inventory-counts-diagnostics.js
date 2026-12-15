@@ -27,6 +27,7 @@ function inventoryCountErrorCode(message) {
       (endereco !== undefined ? "X" + endereco : "") +
       (posicao !== undefined ? "Y" + posicao : "");
   }
+  if (/shortcut-window-disabled/i.test(raw)) return "ATALHO_JANELA_DESABILITADA";
   const shortcutWindow = raw.match(/shortcut-no-report-window:visible=(\d+):minimized=(\d+):enabled=(\d+):foreground=(\d+)(?:_stage_[A-Za-z0-9_]+)?/i);
   if (shortcutWindow) {
     return "ATALHO_V" + shortcutWindow[1] + "_M" + shortcutWindow[2] +
