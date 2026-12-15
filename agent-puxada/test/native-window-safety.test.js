@@ -29,6 +29,7 @@ const shortcutFinder = section("static ShortcutControls FindShortcutControls(HWN
 assert.match(shortcutFinder, /Controls021101\(hwnd\)/);
 assert.match(shortcutFinder, /control\.legacyRole == ROLE_SYSTEM_PUSHBUTTON/);
 assert.match(shortcutFinder, /control\.legacyRole == ROLE_SYSTEM_TEXT/);
+assert.match(shortcutFinder, /r\.right-r\.left >= 8 && r\.right-r\.left <= 120/);
 
 const shortcutSetter = section("static bool SetShortcutValue", "static bool InvokeShortcutButton");
 assert.match(shortcutSetter, /UIA_ValuePatternId/);
