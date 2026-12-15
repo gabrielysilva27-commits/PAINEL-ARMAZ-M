@@ -106,8 +106,9 @@ async function syncDaily(opts){
   if(pairExists(p))log("Arquivos anteriores sem confirmação da contagem selecionada serão regenerados.");
   // Promax readiness checks can be asynchronous. Recheck immediately before
   // the first Edge interaction so new keyboard/mouse activity aborts the export.
+  const desktopStillUnlocked=edge.desktopUnlocked();
   const latestIdle=edge.idleMilliseconds?edge.idleMilliseconds():null;
-  if(!edge.desktopUnlocked()||latestIdle===null||latestIdle<30000)return{status:edge.desktopUnlocked()?"desktop-active":"desktop-locked"};
+  if(!desktopStillUnlocked||latestIdle===null||latestIdle<30000)return{status:desktopStillUnlocked?"desktop-active":"desktop-locked"};
   log("Conciliação 02.11.01: setor "+deposit.sector+" · depósito "+depositId+" · contagem "+countId+" · "+dt.iso+".");
   const out=await opts.promax.exportInventoryCount({
    warehouse:warehouse,depositFrom:depositId,depositTo:depositId,
