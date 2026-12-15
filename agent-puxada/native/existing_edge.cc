@@ -1274,7 +1274,9 @@ static bool EnterShortcut(HWND hwnd, const ShortcutControls& controls,
 
 static bool OpenShortcut(HWND hwnd, const std::wstring& reportCode = L"02.05.01") {
   const ShortcutControls controls = FindShortcutControls(hwnd);
-  return controls.found && EnterShortcut(controls, reportCode);
+  if (!controls.found) return false;
+  std::wstring issue;
+  return EnterShortcut(hwnd, controls, reportCode, &issue);
 }
 static BOOL CALLBACK Find031120Window(HWND hwnd, LPARAM raw) {
   const std::wstring windowClass = ClassName(hwnd);
