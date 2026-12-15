@@ -56,6 +56,14 @@ assert.strictEqual(
   assert.strictEqual(exports,0);
 
   idleMs=30000;
+  const originalReadinessCheck=opts.promax.isConfigured;
+  opts.promax.isConfigured=async()=>{idleMs=0;return true;};
+  const resumedDuringReadiness=await inventory.syncDaily({...opts,force:true});
+  assert.strictEqual(resumedDuringReadiness.status,"desktop-active");
+  assert.strictEqual(exports,0);
+  opts.promax.isConfigured=originalReadinessCheck;
+
+  idleMs=30000;
   const forced=await inventory.syncDaily({...opts,force:true});
   assert.strictEqual(forced.status,"saved");
   assert.strictEqual(exports,1);
