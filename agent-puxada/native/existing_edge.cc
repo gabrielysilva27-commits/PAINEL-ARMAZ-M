@@ -1118,8 +1118,19 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
   const int width = window.right - window.left;
   const int height = window.bottom - window.top;
   // Promax is an IE-mode page. Some builds expose the shortcut input/button
-  // only through the legacy MSAA tree, not the regular UIA tree.
+  // only through the legacy MSAA tree, not the regular UIA tree. Deduplicate
+  // the same physical control when both accessibility providers expose it.
   std::vector<RECT> fields, buttons;
+  const auto appendUniqueRect = [](std::vector<RECT>* items, const RECT& rect) {
+    const bool duplicate = std::any_of(items->begin(), items->end(),
+        [&](const RECT& prior) {
+          return std::abs(prior.left - rect.left) <= 2 &&
+              std::abs(prior.top - rect.top) <= 2 &&
+              std::abs(prior.right - rect.right) <= 2 &&
+              std::abs(prior.bottom - rect.bottom) <= 2;
+        });
+    if (!duplicate) items->push_back(rect);
+  };
   for (const auto& control : Controls021101(hwnd)) {
     const RECT& r = control.rect;
     if (r.right <= r.left || r.bottom <= r.top ||
@@ -1129,10 +1140,10 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
       continue;
     if (control.type == UIA_EditControlTypeId && r.right-r.left >= 65 &&
         r.right-r.left <= 260 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
-      fields.push_back(r);
+      appendUniqueRect(&fields, r);
     else if (control.type == UIA_ButtonControlTypeId && r.right-r.left >= 16 &&
         r.right-r.left <= 65 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
-      buttons.push_back(r);
+      appendUniqueRect(&buttons, r);
   }
   result.fieldCount = static_cast<int>(fields.size());
   result.buttonCount = static_cast<int>(buttons.size());
