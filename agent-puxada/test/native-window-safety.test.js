@@ -48,6 +48,10 @@ const shortcutInvoker = section("static bool InvokeShortcutButton", "static bool
 assert.match(shortcutInvoker, /UIA_InvokePatternId/);
 assert.match(shortcutInvoker, /legacyRole == ROLE_SYSTEM_PUSHBUTTON/);
 assert.match(shortcutInvoker, /legacy->DoDefaultAction/);
+assert.match(shortcutInvoker, /get_ControlViewWalker/);
+assert.match(shortcutInvoker, /GetParentElement/);
+assert.match(shortcutInvoker, /IsShortcutPushButton\(current\)/);
+assert.doesNotMatch(shortcutInvoker, /ClickPoint|SendInput|Key\(/);
 
 const shortcutFlow = section("static bool EnterShortcut(HWND hwnd", "static BOOL CALLBACK Find031120Window");
 assert.match(shortcutFlow, /SetShortcutValue/);
