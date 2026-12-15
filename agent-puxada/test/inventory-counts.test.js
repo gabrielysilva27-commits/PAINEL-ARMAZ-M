@@ -29,6 +29,10 @@ assert.strictEqual(
  "ATALHO_F2_B0_M0_P18_H0_U0"
 );
 assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-button-element-type-mismatch:parent-depth=3_stage_shortcut021101"),
+ "ATALHO_BUTTON_ELEMENT_TYPE_MISMATCH_P3"
+);
+assert.strictEqual(
  diagnostics.inventoryCountErrorCode("EDGE_NATIVE_021101-filter-controls-not-found:filter-fields:warehouse=1:deposit=2:area=0:edits=63:combos=1:wlabels=3:dlabels=3:alabels=0:returned=0:sector=0:local=0:zone=0:street=0:aisle=0:rack=0:address=1:streetfields=0:geometryarea=0:endereco=0:posicao=0:grows=5:gpairrows=1:gpairs=0:gambig=1"),
  "F_W1D2A0E63C1WL3DL3AL0B0S0L0Z0R0I0P0N1U0G0X0Y0_GR5_GB1_GP0_GA1"
 );
