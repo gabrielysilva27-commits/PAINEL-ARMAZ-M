@@ -42,9 +42,11 @@ function inventoryCountErrorCode(message) {
     return "ATALHO_F" + shortcutControls[1] + "_B" + shortcutControls[2] + "_M" + shortcutControls[3] +
       (shortcutControls[4] !== undefined ? "_P" + shortcutControls[4] + "_H" + shortcutControls[5] + "_U" + shortcutControls[6] : "");
   }
-  const shortcutIssue = raw.match(/shortcut-(value-uia-unavailable|value-element-not-found|value-element-type-mismatch|value-pattern-unavailable|value-readonly|value-focus-failed|value-allocation-failed|value-set-failed|value-readback-mismatch|value-set-or-readback-failed|button-uia-unavailable|button-element-not-found|button-element-type-mismatch|button-invoke-pattern-unavailable|button-invoke-failed|button-invoke-or-default-action-failed|target-not-visible|target-not-foreground|target-lost-before-invoke|target-hidden-after-invoke)(?:_stage_[A-Za-z0-9_]+)?/i);
+  const shortcutIssue = raw.match(/shortcut-(value-uia-unavailable|value-element-not-found|value-element-type-mismatch|value-pattern-unavailable|value-readonly|value-focus-failed|value-allocation-failed|value-set-failed|value-readback-mismatch|value-set-or-readback-failed|button-uia-unavailable|button-element-not-found|button-element-type-mismatch(?::parent-depth=(\d+))?|button-invoke-pattern-unavailable|button-invoke-failed|button-invoke-or-default-action-failed|target-not-visible|target-not-foreground|target-lost-before-invoke|target-hidden-after-invoke)(?:_stage_[A-Za-z0-9_]+)?/i);
   if (shortcutIssue) {
-    return "ATALHO_" + shortcutIssue[1].replace(/-/g, "_").toUpperCase();
+    const detail = shortcutIssue[1].match(/parent-depth=(\d+)/i);
+    return "ATALHO_" + shortcutIssue[1].replace(/parent-depth=\d+/i, "").replace(/-/g, "_").replace(/_+$/,"").toUpperCase() +
+      (detail ? "_P" + detail[1] : "");
   }
   const focusDetail = raw.match(/window-not-foreground:exists=(\d+):visible=(\d+):minimized=(\d+):foreground=(\d+):enabled=(\d+):popup=(\d+):popup_visible=(\d+):popup_enabled=(\d+):popup_class=([A-Za-z0-9_#-]+?)(?:_stage_[A-Za-z0-9_]+)?$/i);
   if (focusDetail) {
