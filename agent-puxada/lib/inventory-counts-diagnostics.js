@@ -40,7 +40,7 @@ function inventoryCountErrorCode(message) {
   if (shortcutIssue) {
     return "ATALHO_" + shortcutIssue[1].replace(/-/g, "_").toUpperCase();
   }
-  const focusDetail = raw.match(/window-not-foreground:exists=(\d+):visible=(\d+):minimized=(\d+):foreground=(\d+):enabled=(\d+):popup=(\d+):popup_visible=(\d+):popup_enabled=(\d+):popup_class=([A-Za-z0-9_#-]+)(?:_stage_[A-Za-z0-9_]+)?/i);
+  const focusDetail = raw.match(/window-not-foreground:exists=(\d+):visible=(\d+):minimized=(\d+):foreground=(\d+):enabled=(\d+):popup=(\d+):popup_visible=(\d+):popup_enabled=(\d+):popup_class=([A-Za-z0-9_#-]+?)(?:_stage_[A-Za-z0-9_]+)?$/i);
   if (focusDetail) {
     return "FOCUS_E" + focusDetail[1] + "_V" + focusDetail[2] +
       "_M" + focusDetail[3] + "_FG" + focusDetail[4] + "_N" + focusDetail[5] +
