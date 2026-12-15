@@ -25,6 +25,18 @@ const tabActivation = section("static bool ActivatePromaxTab(HWND hwnd)", "stati
 assert.match(tabActivation, /UIA_SelectionItemPatternId/);
 assert.doesNotMatch(tabActivation, /ClickPoint|SendInput|Key\(/);
 
+const shortcutFinder = section("static ShortcutControls FindShortcutControls(HWND hwnd)", "static bool SetShortcutValue");
+assert.match(shortcutFinder, /Controls021101\(hwnd\)/);
+
+const shortcutSetter = section("static bool SetShortcutValue", "static bool EnterShortcut(HWND hwnd");
+assert.match(shortcutSetter, /UIA_ValuePatternId/);
+assert.match(shortcutSetter, /UIA_LegacyIAccessiblePatternId/);
+assert.match(shortcutSetter, /legacy->SetValue/);
+
+const shortcutInvoker = section("static bool InvokeShortcutButton", "static bool EnterShortcut(HWND hwnd");
+assert.match(shortcutInvoker, /UIA_InvokePatternId/);
+assert.match(shortcutInvoker, /legacy->DoDefaultAction/);
+
 const shortcutFlow = section("static bool EnterShortcut(HWND hwnd", "static BOOL CALLBACK Find031120Window");
 assert.match(shortcutFlow, /SetShortcutValue/);
 assert.match(shortcutFlow, /InvokeShortcutButton/);
