@@ -1337,12 +1337,43 @@ static bool SetShortcutValue(const RECT& rect, const std::wstring& value,
   return updated;
 }
 
+static bool IsShortcutPushButton(IUIAutomationElement* element) {
+  if (!element) return false;
+  CONTROLTYPEID type = 0;
+  const bool typeKnown = SUCCEEDED(element->get_CurrentControlType(&type));
+  if (typeKnown && type == UIA_ButtonControlTypeId) return true;
+
+  LONG legacyRole = 0;
+  VARIANT roleValue;
+  VariantInit(&roleValue);
+  if (SUCCEEDED(element->GetCurrentPropertyValue(
+      UIA_LegacyIAccessibleRolePropertyId, &roleValue)) && roleValue.vt == VT_I4)
+    legacyRole = roleValue.lVal;
+  VariantClear(&roleValue);
+  if (legacyRole == ROLE_SYSTEM_PUSHBUTTON) return true;
+
+  IUIAutomationLegacyIAccessiblePattern* legacy = nullptr;
+  if (SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
+      IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
+      legacy) {
+    DWORD role = 0;
+    const bool pushButton = SUCCEEDED(legacy->get_CurrentRole(&role)) &&
+        role == ROLE_SYSTEM_PUSHBUTTON;
+    legacy->Release();
+    if (pushButton) return true;
+  }
+  return false;
+}
+
 static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
   IUIAutomation* automation = nullptr;
   IUIAutomationElement* element = nullptr;
+  IUIAutomationElement* buttonElement = nullptr;
+  IUIAutomationTreeWalker* walker = nullptr;
   IUIAutomationInvokePattern* invoke = nullptr;
   IUIAutomationLegacyIAccessiblePattern* legacy = nullptr;
   bool invoked = false;
+  int parentDepth = 0;
   const POINT point = {
     (rect.left + rect.right) / 2,
     (rect.top + rect.bottom) / 2
@@ -1358,45 +1389,43 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
     return false;
   }
 
-  CONTROLTYPEID type = 0;
-  element->get_CurrentControlType(&type);
-  LONG legacyRole = 0;
-  VARIANT roleValue;
-  VariantInit(&roleValue);
-  if (SUCCEEDED(element->GetCurrentPropertyValue(UIA_LegacyIAccessibleRolePropertyId,
-      &roleValue)) && roleValue.vt == VT_I4) legacyRole = roleValue.lVal;
-  VariantClear(&roleValue);
-
-  // IE Mode may publish the Promax OK button as a Custom UIA element with
-  // only the legacy PushButton role. Confirm that role before invoking it.
-  bool buttonControl = type == UIA_ButtonControlTypeId ||
-      legacyRole == ROLE_SYSTEM_PUSHBUTTON;
-  if (!buttonControl &&
-      SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
-          IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
-      legacy) {
-    DWORD role = 0;
-    buttonControl = SUCCEEDED(legacy->get_CurrentRole(&role)) &&
-        role == ROLE_SYSTEM_PUSHBUTTON;
+  // ElementFromPoint can return a child glyph or text fragment inside the
+  // Promax button. Walk up the UIA control tree and retain the exact accessible
+  // PushButton parent instead of resolving the same point a second time.
+  if (IsShortcutPushButton(element)) {
+    buttonElement = element;
+    buttonElement->AddRef();
+  } else if (SUCCEEDED(automation->get_ControlViewWalker(&walker)) && walker) {
+    IUIAutomationElement* current = element;
+    current->AddRef();
+    for (int depth = 1; depth <= 8; ++depth) {
+      IUIAutomationElement* parent = nullptr;
+      if (FAILED(walker->GetParentElement(current, &parent)) || !parent) break;
+      current->Release();
+      current = parent;
+      parentDepth = depth;
+      if (IsShortcutPushButton(current)) {
+        buttonElement = current;
+        current = nullptr;
+        break;
+      }
+    }
+    if (current) current->Release();
   }
 
-  if (!buttonControl) {
-    *issue = L"button-element-type-mismatch";
+  if (!buttonElement) {
+    *issue = L"button-element-type-mismatch:parent-depth=" +
+        std::to_wstring(parentDepth);
   } else {
-    if (SUCCEEDED(element->GetCurrentPatternAs(UIA_InvokePatternId,
+    if (SUCCEEDED(buttonElement->GetCurrentPatternAs(UIA_InvokePatternId,
         IID_IUIAutomationInvokePattern, reinterpret_cast<void**>(&invoke))) && invoke) {
       invoked = SUCCEEDED(invoke->Invoke());
     }
-    // IE-mode's MSAA provider commonly exposes a default action without
-    // implementing the newer InvokePattern.
-    if (!invoked && !legacy &&
-        SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
+    // Older IE Mode controls expose their action through MSAA instead.
+    if (!invoked &&
+        SUCCEEDED(buttonElement->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
             IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
         legacy) {
-      DWORD role = 0;
-      if (SUCCEEDED(legacy->get_CurrentRole(&role)) && role == ROLE_SYSTEM_PUSHBUTTON)
-        invoked = SUCCEEDED(legacy->DoDefaultAction());
-    } else if (!invoked && legacy) {
       DWORD role = 0;
       if (SUCCEEDED(legacy->get_CurrentRole(&role)) && role == ROLE_SYSTEM_PUSHBUTTON)
         invoked = SUCCEEDED(legacy->DoDefaultAction());
@@ -1406,6 +1435,8 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
 
   if (legacy) legacy->Release();
   if (invoke) invoke->Release();
+  if (walker) walker->Release();
+  if (buttonElement) buttonElement->Release();
   if (element) element->Release();
   if (automation) automation->Release();
   return invoked;

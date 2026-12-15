@@ -44,10 +44,18 @@ assert.match(shortcutSetter, /legacyRole == ROLE_SYSTEM_TEXT/);
 assert.match(shortcutSetter, /legacyRole == ROLE_SYSTEM_COMBOBOX/);
 assert.match(shortcutSetter, /legacy->SetValue/);
 
+const pushButtonCheck = section("static bool IsShortcutPushButton", "static bool InvokeShortcutButton");
+assert.match(pushButtonCheck, /ROLE_SYSTEM_PUSHBUTTON/);
+assert.match(pushButtonCheck, /UIA_ButtonControlTypeId/);
+
 const shortcutInvoker = section("static bool InvokeShortcutButton", "static bool EnterShortcut(HWND hwnd");
 assert.match(shortcutInvoker, /UIA_InvokePatternId/);
-assert.match(shortcutInvoker, /legacyRole == ROLE_SYSTEM_PUSHBUTTON/);
 assert.match(shortcutInvoker, /legacy->DoDefaultAction/);
+assert.match(shortcutInvoker, /get_ControlViewWalker/);
+assert.match(shortcutInvoker, /GetParentElement/);
+assert.match(shortcutInvoker, /IsShortcutPushButton\(current\)/);
+assert.match(shortcutInvoker, /buttonElement->GetCurrentPatternAs/);
+assert.doesNotMatch(shortcutInvoker, /ClickPoint|SendInput|Key\(/);
 
 const shortcutFlow = section("static bool EnterShortcut(HWND hwnd", "static BOOL CALLBACK Find031120Window");
 assert.match(shortcutFlow, /SetShortcutValue/);
