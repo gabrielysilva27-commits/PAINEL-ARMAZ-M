@@ -15,6 +15,19 @@ assert.strictEqual(
  diagnostics.inventoryCountErrorCode("021101_PDF_DOWNLOAD_TIMEOUT: no-dialog; hotkey=alt-s-sent; recent=0; partial=0"),
  "DOWNLOAD_PDF_TIMEOUT_NO_DIALOG_ALT_S_SENT_N0_P0"
 );
+
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-no-report-window:visible=1:minimized=1:enabled=1:foreground=0_stage_shortcut021101"),
+ "ATALHO_V1_M1_E1_FG0"
+);
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-controls-not-found:f=2:b=1:m=0_stage_shortcut"),
+ "ATALHO_F2_B1_M0"
+);
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_window-not-foreground:exists=1:visible=1:minimized=0:foreground=0:enabled=1:popup=0:popup_visible=0:popup_enabled=0:popup_class=Chrome_WidgetWin_1_stage_shortcut"),
+ "FOCUS_E1_V1_M0_FG0_N1_P0_PV0_PE0_CCHROME_WIDGETWIN_1"
+);
 assert.strictEqual(
  diagnostics.inventoryCountErrorCode("021101_CSV_DOWNLOAD_TIMEOUT: no-dialog; hotkey=enter+alt-s-sent; recent=1; partial=1"),
  "DOWNLOAD_CSV_TIMEOUT_NO_DIALOG_ENTER_ALT_S_SENT_N1_P1"
