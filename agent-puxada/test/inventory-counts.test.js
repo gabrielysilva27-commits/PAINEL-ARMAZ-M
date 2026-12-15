@@ -25,6 +25,14 @@ assert.strictEqual(
  "ATALHO_F2_B1_M0"
 );
 assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-value-set-or-readback-failed_stage_shortcut"),
+ "ATALHO_VALUE_SET_OR_READBACK_FAILED"
+);
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-button-invoke-or-default-action-failed_stage_shortcut"),
+ "ATALHO_BUTTON_INVOKE_OR_DEFAULT_ACTION_FAILED"
+);
+assert.strictEqual(
  diagnostics.inventoryCountErrorCode("EDGE_NATIVE_window-not-foreground:exists=1:visible=1:minimized=0:foreground=0:enabled=1:popup=0:popup_visible=0:popup_enabled=0:popup_class=Chrome_WidgetWin_1_stage_shortcut"),
  "FOCUS_E1_V1_M0_FG0_N1_P0_PV0_PE0_CCHROME_WIDGETWIN_1"
 );
