@@ -33,7 +33,7 @@ assert.strictEqual(
   for(const d of [created.monthDirectory,created.depositDirectory,created.csvDirectory,created.pdfDirectory])assert.ok(fs.statSync(d).isDirectory());
   assert.strictEqual(inventory.ensureOutputDirectories(base,"2026-11-26",null).monthDirectory,created.monthDirectory);
 
-  let exports=0,exportJob=null;
+  let exports=0,exportJob=null,idleMs=0;
   const sourceDir=path.join(base,"source");fs.mkdirSync(sourceDir);
   const csvSource=path.join(sourceDir,"count.csv.inf"),pdfSource=path.join(sourceDir,"count.pdf");
   fs.writeFileSync(csvSource,"sku;produto\n"+ "123;Produto de teste\n".repeat(6));
@@ -43,7 +43,7 @@ assert.strictEqual(
       id:"6",countId:"6",sector:"DEVOLUÇÃO",label:"DEVOLUÇÃO",
       warehouse:"1",areaFrom:"1",areaTo:"1",folder:"06 - Depósito DEVOLUÇÃO"
     }]}},
-    existingEdge:{desktopUnlocked:()=>true,idleMilliseconds:()=>0},
+    existingEdge:{desktopUnlocked:()=>true,idleMilliseconds:()=>idleMs},
     promax:{isConfigured:async()=>true,exportInventoryCount:async(job)=>{exports++;exportJob=job;return{csvPath:csvSource,pdfPath:pdfSource};}},
     root:base,now,log:()=>{}
   };
@@ -51,6 +51,11 @@ assert.strictEqual(
   assert.strictEqual(blocked.status,"desktop-active");
   assert.strictEqual(exports,0);
 
+  const forcedWhileActive=await inventory.syncDaily({...opts,force:true});
+  assert.strictEqual(forcedWhileActive.status,"desktop-active");
+  assert.strictEqual(exports,0);
+
+  idleMs=30000;
   const forced=await inventory.syncDaily({...opts,force:true});
   assert.strictEqual(forced.status,"saved");
   assert.strictEqual(exports,1);
