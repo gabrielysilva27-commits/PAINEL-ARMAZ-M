@@ -86,7 +86,7 @@ async function syncDaily(opts){
  opts=opts||{};const cfg=opts.config||{},settings=cfg.inventoryCounts||{},log=opts.log||function(){};
  if(settings.enabled===false)return{status:"disabled"};
  const edge=opts.existingEdge;if(!edge||!edge.desktopUnlocked||!edge.desktopUnlocked())return{status:"desktop-locked"};
- const idle=edge.idleMilliseconds?edge.idleMilliseconds():null;if(!opts.force&&(idle===null||idle<30000))return{status:"desktop-active"};
+ const idle=edge.idleMilliseconds?edge.idleMilliseconds():null;if(idle===null||idle<30000)return{status:"desktop-active"};
  const dt=dateParts(opts.now||new Date());if(!opts.promax||!(await opts.promax.isConfigured(cfg,opts.root)))return{status:"promax-not-ready"};
  const deposit=Object.assign({},DEFAULT_DEPOSIT,(settings.deposits||[]).find(x=>String(x.id)==="6")||{});
  const depositId=String(deposit.id||"6"),countId=String(deposit.countId||depositId);
@@ -97,9 +97,9 @@ async function syncDaily(opts){
  const p=ensureOutputDirectories(base,dt.iso,deposit,log),lockPath=path.join(p.depositDirectory,".agent-count-"+dt.iso.replace(/-/g,"")+".lock");
  const fd=lock(lockPath);if(fd===null)return{status:"another-computer-running"};
  try{
-  // FORCE bypasses the idle gate, never a pair already proven to use the
-  // current count-selection workflow. Old files without this marker are
-  // regenerated once so an earlier unselected count cannot be treated as done.
+  // A forced request may bypass the retry cadence, never the desktop idle gate.
+  // Old files without this marker are regenerated once so an earlier
+  // unselected count cannot be treated as done.
   const selection={date:dt.iso,depositId:depositId,countId:countId,sector:String(deposit.sector||deposit.label),
     warehouse:warehouse,areaFrom:areaFrom,areaTo:areaTo};
   if(isVerifiedPair(p,selection))return{status:"already-saved",paths:p};
