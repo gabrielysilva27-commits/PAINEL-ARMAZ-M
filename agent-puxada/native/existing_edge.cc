@@ -1107,7 +1107,78 @@ struct ShortcutControls {
   RECT field = {}, ok = {};
   bool found = false;
   int fieldCount = 0, buttonCount = 0, matchCount = 0;
+  int pointProbeCount = 0, pointButtonHits = 0, pointUniqueButtons = 0;
 };
+// IE Mode can omit the shortcut's OK button from both FindAll and MSAA tree
+// enumeration. Probe only the narrow adjacent strip of an already-identified
+// edit field with ElementFromPoint; accept only a real UIA Button or MSAA
+// PushButton element whose accessible rectangle is aligned with that field.
+// This performs discovery only; invoking the validated control remains UIA/MSAA.
+static void ProbeShortcutButtonBesideField(IUIAutomation* automation,
+    const RECT& field, const RECT& window, std::vector<RECT>* buttons,
+    ShortcutControls* result) {
+  if (!automation || !buttons || !result) return;
+  const int centerY = (field.top + field.bottom) / 2;
+  const int height = field.bottom - field.top;
+  if (height < 10) return;
+
+  std::vector<int> sampleY = {
+    field.top + std::max(2, height / 4),
+    centerY,
+    field.bottom - std::max(2, height / 4)
+  };
+  std::sort(sampleY.begin(), sampleY.end());
+  sampleY.erase(std::unique(sampleY.begin(), sampleY.end()), sampleY.end());
+
+  for (int dx = 3; dx <= 24; dx += 3) {
+    const int x = field.right + dx;
+    for (int y : sampleY) {
+      ++result->pointProbeCount;
+      IUIAutomationElement* element = nullptr;
+      if (FAILED(automation->ElementFromPoint(POINT{x, y}, &element)) || !element)
+        continue;
+
+      CONTROLTYPEID type = 0;
+      const bool typeReadable = SUCCEEDED(element->get_CurrentControlType(&type));
+      LONG legacyRole = 0;
+      VARIANT roleValue;
+      VariantInit(&roleValue);
+      if (SUCCEEDED(element->GetCurrentPropertyValue(
+          UIA_LegacyIAccessibleRolePropertyId, &roleValue)) && roleValue.vt == VT_I4)
+        legacyRole = roleValue.lVal;
+      VariantClear(&roleValue);
+
+      const bool isButton = (typeReadable && type == UIA_ButtonControlTypeId) ||
+          legacyRole == ROLE_SYSTEM_PUSHBUTTON;
+      if (isButton) {
+        ++result->pointButtonHits;
+        RECT rect = {};
+        if (SUCCEEDED(element->get_CurrentBoundingRectangle(&rect)) &&
+            rect.right > rect.left && rect.bottom > rect.top &&
+            rect.left >= field.right - 2 && rect.left - field.right <= 24 &&
+            rect.right <= window.right + 8 && rect.bottom <= window.bottom &&
+            rect.top >= window.top &&
+            rect.right - rect.left >= 8 && rect.right - rect.left <= 120 &&
+            rect.bottom - rect.top >= 10 && rect.bottom - rect.top <= 60 &&
+            std::abs((rect.top + rect.bottom) / 2 - centerY) <= 8) {
+          const bool duplicate = std::any_of(buttons->begin(), buttons->end(),
+              [&](const RECT& prior) {
+                return std::abs(prior.left - rect.left) <= 2 &&
+                    std::abs(prior.top - rect.top) <= 2 &&
+                    std::abs(prior.right - rect.right) <= 2 &&
+                    std::abs(prior.bottom - rect.bottom) <= 2;
+              });
+          if (!duplicate) {
+            buttons->push_back(rect);
+            ++result->pointUniqueButtons;
+          }
+        }
+      }
+      element->Release();
+    }
+  }
+}
+
 // The Promax shortcut moves with display scaling and browser zoom. Locate the
 // edit box and its adjacent OK button through UI Automation instead of pixels.
 static ShortcutControls FindShortcutControls(HWND hwnd) {
@@ -1130,6 +1201,9 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
         });
     if (!duplicate) items->push_back(rect);
   };
+  IUIAutomation* pointAutomation = nullptr;
+  CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+      IID_IUIAutomation, reinterpret_cast<void**>(&pointAutomation));
   for (const auto& control : Controls021101(hwnd)) {
     const RECT& r = control.rect;
     if (r.right <= r.left || r.bottom <= r.top ||
@@ -1149,6 +1223,12 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
         r.bottom-r.top >= 10 && r.bottom-r.top <= 60)
       appendUniqueRect(&buttons, r);
   }
+  // Point lookup is a read-only accessibility query. It is deliberately
+  // constrained to each field's immediately adjacent OK-button strip.
+  for (const RECT& field : fields)
+    ProbeShortcutButtonBesideField(pointAutomation, field, window, &buttons, &result);
+  if (pointAutomation) pointAutomation->Release();
+
   result.fieldCount = static_cast<int>(fields.size());
   result.buttonCount = static_cast<int>(buttons.size());
   int matches = 0;
@@ -3309,7 +3389,10 @@ static napi_value Act(napi_env env, napi_callback_info info) {
               result = L"shortcut-controls-not-found:f=" +
                   std::to_wstring(controls.fieldCount) + L":b=" +
                   std::to_wstring(controls.buttonCount) + L":m=" +
-                  std::to_wstring(controls.matchCount);
+                  std::to_wstring(controls.matchCount) + L":p=" +
+                  std::to_wstring(controls.pointProbeCount) + L":h=" +
+                  std::to_wstring(controls.pointButtonHits) + L":u=" +
+                  std::to_wstring(controls.pointUniqueButtons);
               if (attempt + 1 < shortcutControlAttempts) Sleep(350);
             }
             if (!shortcutOpened) continue;
