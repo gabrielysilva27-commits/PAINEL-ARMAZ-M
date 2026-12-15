@@ -571,7 +571,7 @@ static napi_value Probe(napi_env env, napi_callback_info info) {
   return out;
 }
 
-struct TargetWindow { HWND hwnd; bool home; int score; std::vector<HWND> candidates; };
+struct TargetWindow { HWND hwnd; bool home; int score; };
 static BOOL CALLBACK FindTarget(HWND hwnd, LPARAM raw) {
   TargetWindow* target = reinterpret_cast<TargetWindow*>(raw);
   // Never resurrect a minimized Edge instance just to run an automation task.
@@ -610,7 +610,6 @@ static BOOL CALLBACK FindTarget(HWND hwnd, LPARAM raw) {
   const bool match = name.find(L"promaxweb") != std::wstring::npos ||
       hasPromaxTab || hasPromaxDocument;
   if (!match || automated) return TRUE;
-  target->candidates.push_back(hwnd);
 
   // A second Edge window can also contain a Promax tab (including an old
   // automation window). Prefer the window the operator is actually using;
@@ -3142,7 +3141,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       }
       const bool shortcutStage = stage == L"shortcut" || stage == L"shortcut031120" ||
           stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut021101";
-      TargetWindow target = { nullptr, shortcutStage, -1, {} };
+      TargetWindow target = { nullptr, shortcutStage, -1 };
       if (countStage) {
         // The active Promax tab can retain a generic Edge/PromaxWeb title in
         // IE mode even after the report shortcut has opened. For the filter
@@ -3257,7 +3256,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
                 }
                 break;
               } else {
-                TargetWindow report = { nullptr, false, -1, {} };
+                TargetWindow report = { nullptr, false, -1 };
                 EnumWindows(FindTarget, reinterpret_cast<LPARAM>(&report));
                 if (report.hwnd) { result = L"ok"; break; }
               }
