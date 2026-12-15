@@ -25,6 +25,10 @@ assert.strictEqual(
  "ATALHO_F2_B1_M0"
 );
 assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-window-disabled_stage_shortcut021101"),
+ "ATALHO_JANELA_DESABILITADA"
+);
+assert.strictEqual(
  diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-value-set-or-readback-failed_stage_shortcut"),
  "ATALHO_VALUE_SET_OR_READBACK_FAILED"
 );
