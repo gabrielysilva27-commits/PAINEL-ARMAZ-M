@@ -785,7 +785,7 @@ static bool FocusWindow(HWND hwnd) {
   // Windows may reject the first SetForegroundWindow call when Edge belongs
   // to another input queue. Retry, attach input queues and verify that either
   // the root frame or its validated active popup became foreground.
-  for (int attempt = 0; attempt < 6; ++attempt) {
+  for (int attempt = 0; attempt < 3; ++attempt) {
     if (IsIconic(focusHwnd)) return false;
 
     const DWORD currentThread = GetCurrentThreadId();
@@ -801,16 +801,15 @@ static bool FocusWindow(HWND hwnd) {
     if (targetThread && targetThread != currentThread && targetThread != foregroundThread)
       attachedTarget = AttachThreadInput(currentThread, targetThread, TRUE) != FALSE;
 
-    // The selected window is already visible and non-minimized. Only request
-    // foreground activation; do not restore/show or reorder hidden windows.
-    SetForegroundWindow(focusHwnd);
-
+    // The selected window is already visible and non-minimized. Never
+    // restore or show a hidden/minimized window during automation.
     if (attempt > 0) {
       Key(VK_MENU);
       Key(VK_MENU, true);
       Sleep(60);
     }
 
+    SetForegroundWindow(focusHwnd);
     BringWindowToTop(focusHwnd);
     SetActiveWindow(focusHwnd);
     Sleep(220 + attempt * 80);
