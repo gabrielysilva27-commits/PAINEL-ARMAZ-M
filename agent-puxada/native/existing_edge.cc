@@ -1145,8 +1145,8 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
       appendUniqueRect(&fields, r);
     else if ((control.type == UIA_ButtonControlTypeId ||
               control.legacyRole == ROLE_SYSTEM_PUSHBUTTON) &&
-        r.right-r.left >= 16 && r.right-r.left <= 65 &&
-        r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
+        r.right-r.left >= 8 && r.right-r.left <= 120 &&
+        r.bottom-r.top >= 10 && r.bottom-r.top <= 60)
       appendUniqueRect(&buttons, r);
   }
   result.fieldCount = static_cast<int>(fields.size());
