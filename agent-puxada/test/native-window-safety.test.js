@@ -27,14 +27,19 @@ assert.doesNotMatch(tabActivation, /ClickPoint|SendInput|Key\(/);
 
 const shortcutFinder = section("static ShortcutControls FindShortcutControls(HWND hwnd)", "static bool SetShortcutValue");
 assert.match(shortcutFinder, /Controls021101\(hwnd\)/);
+assert.match(shortcutFinder, /control\.legacyRole == ROLE_SYSTEM_PUSHBUTTON/);
+assert.match(shortcutFinder, /control\.legacyRole == ROLE_SYSTEM_TEXT/);
 
-const shortcutSetter = section("static bool SetShortcutValue", "static bool EnterShortcut(HWND hwnd");
+const shortcutSetter = section("static bool SetShortcutValue", "static bool InvokeShortcutButton");
 assert.match(shortcutSetter, /UIA_ValuePatternId/);
 assert.match(shortcutSetter, /UIA_LegacyIAccessiblePatternId/);
+assert.match(shortcutSetter, /legacyRole == ROLE_SYSTEM_TEXT/);
+assert.match(shortcutSetter, /legacyRole == ROLE_SYSTEM_COMBOBOX/);
 assert.match(shortcutSetter, /legacy->SetValue/);
 
 const shortcutInvoker = section("static bool InvokeShortcutButton", "static bool EnterShortcut(HWND hwnd");
 assert.match(shortcutInvoker, /UIA_InvokePatternId/);
+assert.match(shortcutInvoker, /legacyRole == ROLE_SYSTEM_PUSHBUTTON/);
 assert.match(shortcutInvoker, /legacy->DoDefaultAction/);
 
 const shortcutFlow = section("static bool EnterShortcut(HWND hwnd", "static BOOL CALLBACK Find031120Window");
