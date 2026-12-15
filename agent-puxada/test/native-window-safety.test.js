@@ -30,6 +30,12 @@ assert.match(shortcutFinder, /Controls021101\(hwnd\)/);
 assert.match(shortcutFinder, /control\.legacyRole == ROLE_SYSTEM_PUSHBUTTON/);
 assert.match(shortcutFinder, /control\.legacyRole == ROLE_SYSTEM_TEXT/);
 assert.match(shortcutFinder, /r\.right-r\.left >= 8 && r\.right-r\.left <= 120/);
+assert.match(shortcutFinder, /ProbeShortcutButtonBesideField\(pointAutomation/);
+
+const pointProbe = section("static void ProbeShortcutButtonBesideField", "static ShortcutControls FindShortcutControls");
+assert.match(pointProbe, /ElementFromPoint/);
+assert.match(pointProbe, /ROLE_SYSTEM_PUSHBUTTON/);
+assert.doesNotMatch(pointProbe, /ClickPoint|SendInput|Key\(/);
 
 const shortcutSetter = section("static bool SetShortcutValue", "static bool InvokeShortcutButton");
 assert.match(shortcutSetter, /UIA_ValuePatternId/);
