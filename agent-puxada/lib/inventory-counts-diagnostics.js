@@ -15,9 +15,9 @@ function inventoryCountErrorCode(message) {
   if (/filter-fields-overlap/i.test(raw)) return "FILTER_FIELDS_OVERLAP";
   const readback = raw.match(/filter-readback-(warehouse|deposit-from|deposit-to|area-from|area-to)/i);
   if (readback) return "FILTER_READBACK_" + readback[1].replace(/-/g, "_").toUpperCase();
-  const filterCounts = raw.match(/filter-fields:warehouse=(\d+):deposit=(\d+):area=(\d+):edits=(\d+):combos=(\d+):wlabels=(\d+):dlabels=(\d+):alabels=(\d+):returned=(\d+):sector=(\d+):local=(\d+):zone=(\d+):street=(\d+):aisle=(\d+):rack=(\d+):address=(\d+)(?::streetfields=(\d+):geometryarea=(\d+):endereco=(\d+):posicao=(\d+))?/i);
+  const filterCounts = raw.match(/filter-fields:warehouse=(\d+):deposit=(\d+):area=(\d+):edits=(\d+):combos=(\d+):wlabels=(\d+):dlabels=(\d+):alabels=(\d+):returned=(\d+):sector=(\d+):local=(\d+):zone=(\d+):street=(\d+):aisle=(\d+):rack=(\d+):address=(\d+)(?::streetfields=(\d+):geometryarea=(\d+):endereco=(\d+):posicao=(\d+)(?::grows=(\d+):gpairrows=(\d+):gpairs=(\d+):gambig=(\d+))?)?/i);
   if (filterCounts) {
-    const [,w,d,a,e,c,wl,dl,al,rb,se,lo,zo,st,ai,ra,en,ruaFields,geometryArea,endereco,posicao] = filterCounts;
+    const [,w,d,a,e,c,wl,dl,al,rb,se,lo,zo,st,ai,ra,en,ruaFields,geometryArea,endereco,posicao,geometryRows,geometryPairRows,geometryPairs,geometryAmbiguous] = filterCounts;
     // Compact code keeps every counter below the telemetry value limit.
     return "F_W" + w + "D" + d + "A" + a + "E" + e + "C" + c +
       "WL" + wl + "DL" + dl + "AL" + al + "B" + rb +
@@ -25,7 +25,11 @@ function inventoryCountErrorCode(message) {
       (ruaFields !== undefined ? "U" + ruaFields : "") +
       (geometryArea !== undefined ? "G" + geometryArea : "") +
       (endereco !== undefined ? "X" + endereco : "") +
-      (posicao !== undefined ? "Y" + posicao : "");
+      (posicao !== undefined ? "Y" + posicao : "") +
+      (geometryRows !== undefined ? "_GR" + geometryRows : "") +
+      (geometryPairRows !== undefined ? "_GB" + geometryPairRows : "") +
+      (geometryPairs !== undefined ? "_GP" + geometryPairs : "") +
+      (geometryAmbiguous !== undefined ? "_GA" + geometryAmbiguous : "");
   }
   if (/shortcut-window-disabled/i.test(raw)) return "ATALHO_JANELA_DESABILITADA";
   const shortcutWindow = raw.match(/shortcut-no-report-window:visible=(\d+):minimized=(\d+):enabled=(\d+):foreground=(\d+)(?:_stage_[A-Za-z0-9_]+)?/i);

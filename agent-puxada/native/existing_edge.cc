@@ -1137,11 +1137,16 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
         r.top <= window.top + 100 || r.top >= window.top + height / 3 ||
         r.right > window.right + 8 || r.bottom > window.bottom)
       continue;
-    if (control.type == UIA_EditControlTypeId && r.right-r.left >= 65 &&
-        r.right-r.left <= 260 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
+    if ((control.type == UIA_EditControlTypeId ||
+         control.legacyRole == ROLE_SYSTEM_TEXT ||
+         control.legacyRole == ROLE_SYSTEM_COMBOBOX) &&
+        r.right-r.left >= 65 && r.right-r.left <= 260 &&
+        r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
       appendUniqueRect(&fields, r);
-    else if (control.type == UIA_ButtonControlTypeId && r.right-r.left >= 16 &&
-        r.right-r.left <= 65 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
+    else if ((control.type == UIA_ButtonControlTypeId ||
+              control.legacyRole == ROLE_SYSTEM_PUSHBUTTON) &&
+        r.right-r.left >= 8 && r.right-r.left <= 120 &&
+        r.bottom-r.top >= 10 && r.bottom-r.top <= 60)
       appendUniqueRect(&buttons, r);
   }
   result.fieldCount = static_cast<int>(fields.size());
@@ -1184,14 +1189,27 @@ static bool SetShortcutValue(const RECT& rect, const std::wstring& value,
     automation->Release();
     return false;
   }
+
   CONTROLTYPEID type = 0;
-  if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_EditControlTypeId) {
+  element->get_CurrentControlType(&type);
+  LONG legacyRole = 0;
+  VARIANT roleValue;
+  VariantInit(&roleValue);
+  if (SUCCEEDED(element->GetCurrentPropertyValue(UIA_LegacyIAccessibleRolePropertyId,
+      &roleValue)) && roleValue.vt == VT_I4) legacyRole = roleValue.lVal;
+  VariantClear(&roleValue);
+
+  // IE Mode can expose the same HTML input as a Custom UIA element carrying
+  // only its MSAA text/combobox role. Accept that role, then still require a
+  // writable ValuePattern or LegacyIAccessible pattern and a verified readback.
+  const bool editable = type == UIA_EditControlTypeId ||
+      type == UIA_ComboBoxControlTypeId ||
+      legacyRole == ROLE_SYSTEM_TEXT || legacyRole == ROLE_SYSTEM_COMBOBOX;
+  if (!editable) {
     *issue = L"value-element-type-mismatch";
   } else if (!SUCCEEDED(element->SetFocus())) {
     *issue = L"value-focus-failed";
   } else {
-    // Prefer the modern ValuePattern, but retain the IE/MSAA bridge used by
-    // older Promax builds when Edge does not expose that pattern.
     if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
         IID_IUIAutomationValuePattern, reinterpret_cast<void**>(&pattern))) && pattern) {
       BOOL readOnly = TRUE;
@@ -1216,8 +1234,10 @@ static bool SetShortcutValue(const RECT& rect, const std::wstring& value,
         SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
             IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
         legacy) {
-      const HRESULT setResult = legacy->SetValue(value.c_str());
-      if (SUCCEEDED(setResult)) {
+      DWORD role = 0;
+      const bool legacyEditable = SUCCEEDED(legacy->get_CurrentRole(&role)) &&
+          (role == ROLE_SYSTEM_TEXT || role == ROLE_SYSTEM_COMBOBOX);
+      if (legacyEditable && SUCCEEDED(legacy->SetValue(value.c_str()))) {
         Sleep(150);
         BSTR actual = nullptr;
         const bool readBack = SUCCEEDED(legacy->get_CurrentValue(&actual)) &&
@@ -1257,8 +1277,30 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
     automation->Release();
     return false;
   }
+
   CONTROLTYPEID type = 0;
-  if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_ButtonControlTypeId) {
+  element->get_CurrentControlType(&type);
+  LONG legacyRole = 0;
+  VARIANT roleValue;
+  VariantInit(&roleValue);
+  if (SUCCEEDED(element->GetCurrentPropertyValue(UIA_LegacyIAccessibleRolePropertyId,
+      &roleValue)) && roleValue.vt == VT_I4) legacyRole = roleValue.lVal;
+  VariantClear(&roleValue);
+
+  // IE Mode may publish the Promax OK button as a Custom UIA element with
+  // only the legacy PushButton role. Confirm that role before invoking it.
+  bool buttonControl = type == UIA_ButtonControlTypeId ||
+      legacyRole == ROLE_SYSTEM_PUSHBUTTON;
+  if (!buttonControl &&
+      SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
+          IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
+      legacy) {
+    DWORD role = 0;
+    buttonControl = SUCCEEDED(legacy->get_CurrentRole(&role)) &&
+        role == ROLE_SYSTEM_PUSHBUTTON;
+  }
+
+  if (!buttonControl) {
     *issue = L"button-element-type-mismatch";
   } else {
     if (SUCCEEDED(element->GetCurrentPatternAs(UIA_InvokePatternId,
@@ -1267,11 +1309,17 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
     }
     // IE-mode's MSAA provider commonly exposes a default action without
     // implementing the newer InvokePattern.
-    if (!invoked &&
+    if (!invoked && !legacy &&
         SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
             IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
         legacy) {
-      invoked = SUCCEEDED(legacy->DoDefaultAction());
+      DWORD role = 0;
+      if (SUCCEEDED(legacy->get_CurrentRole(&role)) && role == ROLE_SYSTEM_PUSHBUTTON)
+        invoked = SUCCEEDED(legacy->DoDefaultAction());
+    } else if (!invoked && legacy) {
+      DWORD role = 0;
+      if (SUCCEEDED(legacy->get_CurrentRole(&role)) && role == ROLE_SYSTEM_PUSHBUTTON)
+        invoked = SUCCEEDED(legacy->DoDefaultAction());
     }
     if (!invoked) *issue = L"button-invoke-or-default-action-failed";
   }
@@ -1909,6 +1957,17 @@ static std::vector<VisibleControl> FieldsFor021101Key(
   for (const auto& match : selected) result.push_back(match.field);
   return result;
 }
+// Compact geometry telemetry explains why the Area pair is rejected without
+// transmitting control names, field values, or arbitrary page text.
+struct AreaGeometryDebug {
+  size_t inputCandidates = 0;
+  size_t rows = 0;
+  size_t rowsWithBothColumns = 0;
+  size_t pairs = 0;
+  size_t ambiguousRows = 0;
+  int bestMargin = -1;
+};
+
 // Resolve the Area Initial/Final pair when the legacy MSHTML tree
 // exposes its labels as "Rua" but does not provide a reliable label-to-edit
 // association. The two fields must occupy the same two horizontal columns as
@@ -1917,7 +1976,9 @@ static std::vector<VisibleControl> FieldsFor021101Key(
 static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
     const std::vector<VisibleControl>& controls,
     const std::vector<VisibleControl>& deposit,
-    const RECT& window) {
+    const RECT& window,
+    AreaGeometryDebug* debug = nullptr) {
+  if (debug) *debug = {};
   if (deposit.size() != 2) return {};
   auto centerX = [](const VisibleControl& c) {
     return (c.rect.left + c.rect.right) / 2;
@@ -1949,6 +2010,7 @@ static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
     const int y = centerY(c);
     if (y <= depositY + 5 || y > depositY + 260) continue;
     if (c.rect.right-c.rect.left < 16 || c.rect.bottom-c.rect.top < 10) continue;
+    if (debug) ++debug->inputCandidates;
 
     auto row = std::find_if(rows.begin(), rows.end(),
         [&](const Row& prior) { return std::abs(prior.centerY-y) <= 26; });
@@ -1962,6 +2024,7 @@ static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
     }
   }
 
+  if (debug) debug->rows = rows.size();
   struct PairCandidate {
     int score = 0;
     int rowY = 0;
@@ -1989,30 +2052,53 @@ static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
     std::sort(leftCandidates.begin(),leftCandidates.end(),order);
     std::sort(rightCandidates.begin(),rightCandidates.end(),order);
     if (leftCandidates.empty() || rightCandidates.empty()) continue;
+    if (debug) ++debug->rowsWithBothColumns;
 
     const Match& left = leftCandidates.front();
     const Match& right = rightCandidates.front();
-    if (sameRect(left.field,right.field)) continue;
+    if (sameRect(left.field,right.field)) {
+      if (debug) ++debug->ambiguousRows;
+      continue;
+    }
     // One control must not be a near-tie for both Initial and Final columns.
     if (std::abs(centerX(left.field)-centerX(deposit[1])) <
-        std::abs(centerX(left.field)-centerX(deposit[0]))+24) continue;
+        std::abs(centerX(left.field)-centerX(deposit[0]))+24) {
+      if (debug) ++debug->ambiguousRows;
+      continue;
+    }
     if (std::abs(centerX(right.field)-centerX(deposit[0])) <
-        std::abs(centerX(right.field)-centerX(deposit[1]))+24) continue;
+        std::abs(centerX(right.field)-centerX(deposit[1]))+24) {
+      if (debug) ++debug->ambiguousRows;
+      continue;
+    }
     // A second equally plausible field in either column makes the row unsafe.
-    if (leftCandidates.size()>1 && leftCandidates[1].score<=left.score+18) continue;
-    if (rightCandidates.size()>1 && rightCandidates[1].score<=right.score+18) continue;
+    if (leftCandidates.size()>1 && leftCandidates[1].score<=left.score+18) {
+      if (debug) ++debug->ambiguousRows;
+      continue;
+    }
+    if (rightCandidates.size()>1 && rightCandidates[1].score<=right.score+18) {
+      if (debug) ++debug->ambiguousRows;
+      continue;
+    }
 
     const int verticalGap = row.centerY-depositY;
     const int score = verticalGap*3+left.score+right.score;
     pairs.push_back({score,row.centerY,{left.field,right.field}});
   }
 
+  if (debug) debug->pairs = pairs.size();
   if (pairs.empty()) return {};
   std::sort(pairs.begin(),pairs.end(),
       [](const PairCandidate& a,const PairCandidate& b){return a.score<b.score;});
   // If a second row is almost as plausible as the first, do not guess which
   // pair represents Area. Require a clear best structural match.
-  if (pairs.size()>1 && pairs[1].score<=pairs[0].score+24) return {};
+  if (pairs.size()>1) {
+    if (debug) debug->bestMargin = pairs[1].score-pairs[0].score;
+    if (pairs[1].score<=pairs[0].score+24) {
+      if (debug) ++debug->ambiguousRows;
+      return {};
+    }
+  }
   std::vector<VisibleControl> best=pairs[0].pair;
   if (centerX(best[0]) > centerX(best[1])) std::swap(best[0],best[1]);
   return best;
@@ -2237,6 +2323,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
   std::vector<VisibleControl> warehouse, deposit, area;
   size_t warehouseLabels=0, depositLabels=0, areaLabels=0;
   size_t ruaFieldsFound=0;
+  AreaGeometryDebug areaGeometryDebug;
   size_t edits=0, combos=0;
   bool returnedFromResults = false;
   bool filtersReady = false;
@@ -2282,7 +2369,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
           // Label association can fail when each "Rua" caption is exposed
           // separately from its edit. Anchor the two endpoints to the exact
           // Initial/Final columns already identified for Deposit.
-          area = FieldsFor021101AreaByGeometry(controls, deposit, window);
+          area = FieldsFor021101AreaByGeometry(controls, deposit, window, &areaGeometryDebug);
         }
       } else if (ruaLabels == 0 && addressFieldLabels == 1 &&
                  noCompetingAlias && !hasAlias(L"posicao") &&
@@ -2291,7 +2378,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
         // the single Endereço-linked edit must be one of the two controls
         // in the geometrically validated row directly below the Deposit
         // range. The matching opposite endpoint is then resolved by column.
-        auto geometryArea = FieldsFor021101AreaByGeometry(controls, deposit, window);
+        auto geometryArea = FieldsFor021101AreaByGeometry(controls, deposit, window, &areaGeometryDebug);
         const auto sameRect = [](const VisibleControl& a, const VisibleControl& b) {
           return a.rect.left == b.rect.left && a.rect.top == b.rect.top &&
               a.rect.right == b.rect.right && a.rect.bottom == b.rect.bottom;
@@ -2307,7 +2394,7 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
         // and MSAA. In that case, resolve Area only as the unique pair of
         // editable controls aligned with the Deposit Initial/Final columns
         // on the next row below Deposit. Never pick unanchored controls.
-        area = FieldsFor021101AreaByGeometry(controls, deposit, window);
+        area = FieldsFor021101AreaByGeometry(controls, deposit, window, &areaGeometryDebug);
       }
     }
     // If Promax omits the Deposit captions, anchor that pair to the exact
@@ -2393,7 +2480,11 @@ static bool Fill021101(HWND hwnd, const std::wstring* values) {
       L":streetfields=" + std::to_wstring(ruaFieldsFound) +
       L":geometryarea=" + std::to_wstring(area.size()) +
       L":endereco=" + std::to_wstring(enderecoLabels) +
-      L":posicao=" + std::to_wstring(posicaoLabels);
+      L":posicao=" + std::to_wstring(posicaoLabels) +
+      L":grows=" + std::to_wstring(areaGeometryDebug.rows) +
+      L":gpairrows=" + std::to_wstring(areaGeometryDebug.rowsWithBothColumns) +
+      L":gpairs=" + std::to_wstring(areaGeometryDebug.pairs) +
+      L":gambig=" + std::to_wstring(areaGeometryDebug.ambiguousRows);
     return false;
   }
 
