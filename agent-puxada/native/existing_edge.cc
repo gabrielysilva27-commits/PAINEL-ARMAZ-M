@@ -1117,10 +1117,10 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
   if (!GetWindowRect(hwnd, &window)) return result;
   const int width = window.right - window.left;
   const int height = window.bottom - window.top;
-  // Controls() enumerates both the Edge frame and its Internet Explorer_Server
-  // children. IE-mode pages may expose the shortcut field only from that root.
+  // Promax is an IE-mode page. Some builds expose the shortcut input/button
+  // only through the legacy MSAA tree, not the regular UIA tree.
   std::vector<RECT> fields, buttons;
-  for (const auto& control : Controls(hwnd)) {
+  for (const auto& control : Controls021101(hwnd)) {
     const RECT& r = control.rect;
     if (r.right <= r.left || r.bottom <= r.top ||
         r.left <= window.left + width * 3 / 4 ||
@@ -1157,6 +1157,7 @@ static bool SetShortcutValue(const RECT& rect, const std::wstring& value,
   IUIAutomation* automation = nullptr;
   IUIAutomationElement* element = nullptr;
   IUIAutomationValuePattern* pattern = nullptr;
+  IUIAutomationLegacyIAccessiblePattern* legacy = nullptr;
   bool updated = false;
   const POINT point = {
     (rect.left + rect.right) / 2,
@@ -1176,37 +1177,50 @@ static bool SetShortcutValue(const RECT& rect, const std::wstring& value,
   CONTROLTYPEID type = 0;
   if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_EditControlTypeId) {
     *issue = L"value-element-type-mismatch";
-  } else if (!SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
-      IID_IUIAutomationValuePattern, reinterpret_cast<void**>(&pattern))) || !pattern) {
-    *issue = L"value-pattern-unavailable";
+  } else if (!SUCCEEDED(element->SetFocus())) {
+    *issue = L"value-focus-failed";
   } else {
-    BOOL readOnly = TRUE;
-    if (!SUCCEEDED(pattern->get_CurrentIsReadOnly(&readOnly)) || readOnly) {
-      *issue = L"value-readonly";
-    } else if (!SUCCEEDED(element->SetFocus())) {
-      *issue = L"value-focus-failed";
-    } else {
-      BSTR requested = SysAllocStringLen(value.c_str(), static_cast<UINT>(value.size()));
-      if (!requested) {
-        *issue = L"value-allocation-failed";
-      } else {
-        const HRESULT setResult = pattern->SetValue(requested);
-        SysFreeString(requested);
-        if (FAILED(setResult)) {
-          *issue = L"value-set-failed";
-        } else {
-          Sleep(150);
-          BSTR actual = nullptr;
-          const bool readBack = SUCCEEDED(pattern->get_CurrentValue(&actual)) &&
-              actual && std::wstring(actual, SysStringLen(actual)) == value;
-          if (actual) SysFreeString(actual);
-          if (readBack) updated = true;
-          else *issue = L"value-readback-mismatch";
+    // Prefer the modern ValuePattern, but retain the IE/MSAA bridge used by
+    // older Promax builds when Edge does not expose that pattern.
+    if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
+        IID_IUIAutomationValuePattern, reinterpret_cast<void**>(&pattern))) && pattern) {
+      BOOL readOnly = TRUE;
+      if (SUCCEEDED(pattern->get_CurrentIsReadOnly(&readOnly)) && !readOnly) {
+        BSTR requested = SysAllocStringLen(value.c_str(), static_cast<UINT>(value.size()));
+        if (requested) {
+          const HRESULT setResult = pattern->SetValue(requested);
+          SysFreeString(requested);
+          if (SUCCEEDED(setResult)) {
+            Sleep(120);
+            BSTR actual = nullptr;
+            const bool readBack = SUCCEEDED(pattern->get_CurrentValue(&actual)) &&
+                actual && std::wstring(actual, SysStringLen(actual)) == value;
+            if (actual) SysFreeString(actual);
+            updated = readBack;
+          }
         }
       }
     }
+
+    if (!updated &&
+        SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
+            IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
+        legacy) {
+      const HRESULT setResult = legacy->SetValue(value.c_str());
+      if (SUCCEEDED(setResult)) {
+        Sleep(150);
+        BSTR actual = nullptr;
+        const bool readBack = SUCCEEDED(legacy->get_CurrentValue(&actual)) &&
+            actual && std::wstring(actual, SysStringLen(actual)) == value;
+        if (actual) SysFreeString(actual);
+        updated = readBack;
+      }
+    }
+
+    if (!updated) *issue = L"value-set-or-readback-failed";
   }
 
+  if (legacy) legacy->Release();
   if (pattern) pattern->Release();
   if (element) element->Release();
   if (automation) automation->Release();
@@ -1217,6 +1231,8 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
   IUIAutomation* automation = nullptr;
   IUIAutomationElement* element = nullptr;
   IUIAutomationInvokePattern* invoke = nullptr;
+  IUIAutomationLegacyIAccessiblePattern* legacy = nullptr;
+  bool invoked = false;
   const POINT point = {
     (rect.left + rect.right) / 2,
     (rect.top + rect.bottom) / 2
@@ -1234,14 +1250,23 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
   CONTROLTYPEID type = 0;
   if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_ButtonControlTypeId) {
     *issue = L"button-element-type-mismatch";
-  } else if (!SUCCEEDED(element->GetCurrentPatternAs(UIA_InvokePatternId,
-      IID_IUIAutomationInvokePattern, reinterpret_cast<void**>(&invoke))) || !invoke) {
-    *issue = L"button-invoke-pattern-unavailable";
-  } else if (FAILED(invoke->Invoke())) {
-    *issue = L"button-invoke-failed";
+  } else {
+    if (SUCCEEDED(element->GetCurrentPatternAs(UIA_InvokePatternId,
+        IID_IUIAutomationInvokePattern, reinterpret_cast<void**>(&invoke))) && invoke) {
+      invoked = SUCCEEDED(invoke->Invoke());
+    }
+    // IE-mode's MSAA provider commonly exposes a default action without
+    // implementing the newer InvokePattern.
+    if (!invoked &&
+        SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
+            IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
+        legacy) {
+      invoked = SUCCEEDED(legacy->DoDefaultAction());
+    }
+    if (!invoked) *issue = L"button-invoke-or-default-action-failed";
   }
 
-  const bool invoked = invoke != nullptr && issue->empty();
+  if (legacy) legacy->Release();
   if (invoke) invoke->Release();
   if (element) element->Release();
   if (automation) automation->Release();
