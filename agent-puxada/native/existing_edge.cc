@@ -574,7 +574,8 @@ static napi_value Probe(napi_env env, napi_callback_info info) {
 struct TargetWindow { HWND hwnd; bool home; int score; std::vector<HWND> candidates; };
 static BOOL CALLBACK FindTarget(HWND hwnd, LPARAM raw) {
   TargetWindow* target = reinterpret_cast<TargetWindow*>(raw);
-  if (!IsWindowVisible(hwnd) || ClassName(hwnd) != L"Chrome_WidgetWin_1") return TRUE;
+  // Never resurrect a minimized Edge instance just to run an automation task.
+  if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || ClassName(hwnd) != L"Chrome_WidgetWin_1") return TRUE;
   wchar_t title[512] = {};
   GetWindowTextW(hwnd, title, 512);
   std::wstring name(title);
@@ -682,7 +683,8 @@ struct Find021101WindowState {
   bool fastReportOnly = false;
 };
 static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
-  if (!IsWindowVisible(hwnd)) return TRUE;
+  // Minimized report windows are not valid automation targets.
+  if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return TRUE;
   Find021101WindowState* state = reinterpret_cast<Find021101WindowState*>(raw);
   const std::wstring windowClass = ClassName(hwnd);
   const bool chromiumWindow = windowClass == L"Chrome_WidgetWin_1";
@@ -758,7 +760,8 @@ static HWND WaitFor021101Window(int attempts, bool requireReport = false) {
 }
 
 static bool FocusWindow(HWND hwnd) {
-  if (!hwnd || !IsWindow(hwnd)) return false;
+  // Do not restore minimized Edge windows; fail safely and leave the desktop as-is.
+  if (!hwnd || !IsWindow(hwnd) || IsIconic(hwnd)) return false;
 
   // Promax IE mode may expose a top-level Edge frame and a separate active
   // popup HWND. Focus the popup only when it is a visible, enabled Edge/IE
@@ -766,7 +769,7 @@ static bool FocusWindow(HWND hwnd) {
   HWND focusHwnd = hwnd;
   const HWND popup = GetLastActivePopup(hwnd);
   if (popup && popup != hwnd && IsWindow(popup) &&
-      IsWindowVisible(popup) && IsWindowEnabled(popup)) {
+      IsWindowVisible(popup) && !IsIconic(popup) && IsWindowEnabled(popup)) {
     DWORD ownerPid = 0, popupPid = 0;
     GetWindowThreadProcessId(hwnd, &ownerPid);
     GetWindowThreadProcessId(popup, &popupPid);
@@ -777,11 +780,13 @@ static bool FocusWindow(HWND hwnd) {
     }
   }
 
+  if (IsIconic(focusHwnd)) return false;
+
   // Windows may reject the first SetForegroundWindow call when Edge belongs
   // to another input queue. Retry, attach input queues and verify that either
   // the root frame or its validated active popup became foreground.
   for (int attempt = 0; attempt < 6; ++attempt) {
-    if (IsIconic(focusHwnd)) ShowWindow(focusHwnd, SW_RESTORE);
+    if (IsIconic(focusHwnd)) return false;
 
     const DWORD currentThread = GetCurrentThreadId();
     const HWND foreground = GetForegroundWindow();
@@ -796,10 +801,9 @@ static bool FocusWindow(HWND hwnd) {
     if (targetThread && targetThread != currentThread && targetThread != foregroundThread)
       attachedTarget = AttachThreadInput(currentThread, targetThread, TRUE) != FALSE;
 
-    ShowWindow(focusHwnd, SW_RESTORE);
-    SetWindowPos(focusHwnd, HWND_TOP, 0, 0, 0, 0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    BringWindowToTop(focusHwnd);
+    // The selected window is already visible and non-minimized. Only request
+    // foreground activation; do not restore/show or reorder hidden windows.
+    SetForegroundWindow(focusHwnd);
 
     if (attempt > 0) {
       Key(VK_MENU);
@@ -807,7 +811,6 @@ static bool FocusWindow(HWND hwnd) {
       Sleep(60);
     }
 
-    SetForegroundWindow(focusHwnd);
     BringWindowToTop(focusHwnd);
     SetActiveWindow(focusHwnd);
     Sleep(220 + attempt * 80);
@@ -3067,10 +3070,11 @@ static napi_value Act(napi_env env, napi_callback_info info) {
               stage == L"shortcut03023601" ? L"03.02.36.01" :
               stage == L"shortcut031120" ? L"03.11.20" :
               stage == L"shortcut021101" ? L"02.11.01" : L"02.05.01";
+          // FindTarget already scores the live operator-facing Promax frame.
+          // Do not cycle through every background Edge window if its shortcut
+          // controls are missing; that behavior repeatedly steals foreground.
           std::vector<HWND> orderedCandidates;
           if (target.hwnd) orderedCandidates.push_back(target.hwnd);
-          for (HWND candidate : target.candidates)
-            if (candidate && candidate != target.hwnd) orderedCandidates.push_back(candidate);
           for (HWND candidate : orderedCandidates) {
             if (!FocusWindow(candidate) || !ActivatePromaxTab(candidate)) continue;
             Sleep(350);
