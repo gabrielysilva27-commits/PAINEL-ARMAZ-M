@@ -3163,15 +3163,16 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       } else {
         EnumWindows(FindTarget, reinterpret_cast<LPARAM>(&target));
       }
-      if((stage==L"shortcut03023601"||stage==L"shortcut030519"||stage==L"shortcut021101") && target.hwnd && !IsWindowEnabled(target.hwnd)){
-        target.hwnd=nullptr;
-        for(HWND candidate:target.candidates){if(IsWindow(candidate)&&IsWindowEnabled(candidate)){target.hwnd=candidate;if(HasForeground(candidate))break;}}
-      }
+      // Do not fall through to another Edge window when the selected
+      // operator-facing Promax frame is disabled; fail closed instead.
       RECT r = {};
       if (!target.hwnd || !GetWindowRect(target.hwnd, &r)) result = L"window-not-found";
       else {
         if(stage==L"close021101"){result=L"close-disabled";}
         else if(stage==L"close030519"||stage==L"close03023601"){PostMessageW(target.hwnd,WM_CLOSE,0,0);result=L"ok";}
+        else if (shortcutStage && !IsWindowEnabled(target.hwnd)) {
+          result = L"shortcut-window-disabled";
+        }
         else if (!FocusWindow(target.hwnd)) {
           result=L"window-not-foreground";
           if(ocpStage){
