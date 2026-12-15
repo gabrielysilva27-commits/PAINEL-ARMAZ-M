@@ -37,9 +37,10 @@ function inventoryCountErrorCode(message) {
     return "ATALHO_V" + shortcutWindow[1] + "_M" + shortcutWindow[2] +
       "_E" + shortcutWindow[3] + "_FG" + shortcutWindow[4];
   }
-  const shortcutControls = raw.match(/shortcut-controls-not-found:f=(\d+):b=(\d+):m=(\d+)(?:_stage_[A-Za-z0-9_]+)?/i);
+  const shortcutControls = raw.match(/shortcut-controls-not-found:f=(\d+):b=(\d+):m=(\d+)(?::p=(\d+):h=(\d+):u=(\d+))?(?:_stage_[A-Za-z0-9_]+)?/i);
   if (shortcutControls) {
-    return "ATALHO_F" + shortcutControls[1] + "_B" + shortcutControls[2] + "_M" + shortcutControls[3];
+    return "ATALHO_F" + shortcutControls[1] + "_B" + shortcutControls[2] + "_M" + shortcutControls[3] +
+      (shortcutControls[4] !== undefined ? "_P" + shortcutControls[4] + "_H" + shortcutControls[5] + "_U" + shortcutControls[6] : "");
   }
   const shortcutIssue = raw.match(/shortcut-(value-uia-unavailable|value-element-not-found|value-element-type-mismatch|value-pattern-unavailable|value-readonly|value-focus-failed|value-allocation-failed|value-set-failed|value-readback-mismatch|value-set-or-readback-failed|button-uia-unavailable|button-element-not-found|button-element-type-mismatch|button-invoke-pattern-unavailable|button-invoke-failed|button-invoke-or-default-action-failed|target-not-visible|target-not-foreground|target-lost-before-invoke|target-hidden-after-invoke)(?:_stage_[A-Za-z0-9_]+)?/i);
   if (shortcutIssue) {
