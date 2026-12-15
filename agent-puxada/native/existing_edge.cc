@@ -760,72 +760,16 @@ static HWND WaitFor021101Window(int attempts, bool requireReport = false) {
 }
 
 static bool FocusWindow(HWND hwnd) {
-  // Do not restore minimized Edge windows; fail safely and leave the desktop as-is.
-  if (!hwnd || !IsWindow(hwnd) || IsIconic(hwnd)) return false;
+  // A report action must never restore, raise or cycle a minimized browser.
+  if (!hwnd || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+  if (HasForeground(hwnd)) return true;
 
-  // Promax IE mode may expose a top-level Edge frame and a separate active
-  // popup HWND. Focus the popup only when it is a visible, enabled Edge/IE
-  // window in the same process; keep the original frame as the UIA root.
-  HWND focusHwnd = hwnd;
-  const HWND popup = GetLastActivePopup(hwnd);
-  if (popup && popup != hwnd && IsWindow(popup) &&
-      IsWindowVisible(popup) && !IsIconic(popup) && IsWindowEnabled(popup)) {
-    DWORD ownerPid = 0, popupPid = 0;
-    GetWindowThreadProcessId(hwnd, &ownerPid);
-    GetWindowThreadProcessId(popup, &popupPid);
-    const std::wstring popupClass = ClassName(popup);
-    if (ownerPid && ownerPid == popupPid &&
-        (popupClass == L"Chrome_WidgetWin_1" || popupClass == L"IEFrame")) {
-      focusHwnd = popup;
-    }
-  }
-
-  if (IsIconic(focusHwnd)) return false;
-
-  // Windows may reject the first SetForegroundWindow call when Edge belongs
-  // to another input queue. Retry, attach input queues and verify that either
-  // the root frame or its validated active popup became foreground.
-  for (int attempt = 0; attempt < 3; ++attempt) {
-    if (IsIconic(focusHwnd)) return false;
-
-    const DWORD currentThread = GetCurrentThreadId();
-    const HWND foreground = GetForegroundWindow();
-    const DWORD foregroundThread = foreground
-        ? GetWindowThreadProcessId(foreground, nullptr) : 0;
-    const DWORD targetThread = GetWindowThreadProcessId(focusHwnd, nullptr);
-
-    bool attachedForeground = false;
-    bool attachedTarget = false;
-    if (foregroundThread && foregroundThread != currentThread)
-      attachedForeground = AttachThreadInput(currentThread, foregroundThread, TRUE) != FALSE;
-    if (targetThread && targetThread != currentThread && targetThread != foregroundThread)
-      attachedTarget = AttachThreadInput(currentThread, targetThread, TRUE) != FALSE;
-
-    // The selected window is already visible and non-minimized. Never
-    // restore or show a hidden/minimized window during automation.
-    if (attempt > 0) {
-      Key(VK_MENU);
-      Key(VK_MENU, true);
-      Sleep(60);
-    }
-
-    SetForegroundWindow(focusHwnd);
-    BringWindowToTop(focusHwnd);
-    SetActiveWindow(focusHwnd);
-    Sleep(220 + attempt * 80);
-
-    const bool focused = HasForeground(hwnd);
-
-    if (attachedTarget)
-      AttachThreadInput(currentThread, targetThread, FALSE);
-    if (attachedForeground)
-      AttachThreadInput(currentThread, foregroundThread, FALSE);
-
-    if (focused) return true;
-    Sleep(140);
-  }
-
-  return false;
+  // Request foreground once. Do not attach input queues, synthesize ALT,
+  // bring unrelated windows to top or set a second active window. If Windows
+  // denies activation, stop before any mouse/keyboard action is sent.
+  SetForegroundWindow(hwnd);
+  Sleep(180);
+  return HasForeground(hwnd);
 }
 static bool ActivatePromaxTab(HWND hwnd) {
   if (!hwnd || !IsWindow(hwnd) || !HasForeground(hwnd)) return false;
@@ -897,8 +841,30 @@ static bool ActivatePromaxTab(HWND hwnd) {
   }
 
   if (!selected) {
-    if (!ClickPoint((promaxTab.left + promaxTab.right) / 2,
-        (promaxTab.top + promaxTab.bottom) / 2)) return false;
+    // Select the exact Promax tab through UI Automation instead of clicking
+    // screen coordinates that could land on browser chrome or another window.
+    IUIAutomation* tabAutomation = nullptr;
+    IUIAutomationElement* tabElement = nullptr;
+    IUIAutomationSelectionItemPattern* selection = nullptr;
+    const POINT point = {
+      (promaxTab.left + promaxTab.right) / 2,
+      (promaxTab.top + promaxTab.bottom) / 2
+    };
+    bool selectedByPattern = false;
+    if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+        IID_IUIAutomation, reinterpret_cast<void**>(&tabAutomation))) && tabAutomation &&
+        SUCCEEDED(tabAutomation->ElementFromPoint(point, &tabElement)) && tabElement) {
+      CONTROLTYPEID type = 0;
+      if (SUCCEEDED(tabElement->get_CurrentControlType(&type)) &&
+          type == UIA_TabItemControlTypeId &&
+          SUCCEEDED(tabElement->GetCurrentPatternAs(UIA_SelectionItemPatternId,
+              IID_IUIAutomationSelectionItemPattern, reinterpret_cast<void**>(&selection))) && selection &&
+          SUCCEEDED(selection->Select())) selectedByPattern = true;
+    }
+    if (selection) selection->Release();
+    if (tabElement) tabElement->Release();
+    if (tabAutomation) tabAutomation->Release();
+    if (!selectedByPattern) return false;
     Sleep(350);
   }
 
@@ -1138,7 +1104,11 @@ static bool Contains(const std::wstring& text, const wchar_t* fragment) {
 
 // Forward declaration: report-form detection is used by the earlier shortcut flow.
 static bool Is021101VisualizeAction(const VisibleControl& c);
-struct ShortcutControls { RECT field = {}, ok = {}; bool found = false; };
+struct ShortcutControls {
+  RECT field = {}, ok = {};
+  bool found = false;
+  int fieldCount = 0, buttonCount = 0, matchCount = 0;
+};
 // The Promax shortcut moves with display scaling and browser zoom. Locate the
 // edit box and its adjacent OK button through UI Automation instead of pixels.
 static ShortcutControls FindShortcutControls(HWND hwnd) {
@@ -1164,6 +1134,8 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
         r.right-r.left <= 65 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
       buttons.push_back(r);
   }
+  result.fieldCount = static_cast<int>(fields.size());
+  result.buttonCount = static_cast<int>(buttons.size());
   int matches = 0;
   for (const RECT& field : fields) for (const RECT& button : buttons) {
     const int fieldMid = (field.top + field.bottom) / 2;
@@ -1175,17 +1147,129 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
       ++matches;
     }
   }
+  result.matchCount = matches;
   result.found = matches == 1;
   return result;
 }
 
-static bool EnterShortcut(const ShortcutControls& controls, const std::wstring& reportCode) {
-  const RECT& field = controls.field;
-  const RECT& button = controls.ok;
-  return ClickPoint((field.left+field.right)/2, (field.top+field.bottom)/2) &&
-      Key(VK_CONTROL) && Key('A') && Key('A', true) && Key(VK_CONTROL, true) &&
-      TypeText(reportCode) &&
-      ClickPoint((button.left+button.right)/2, (button.top+button.bottom)/2);
+static bool SetShortcutValue(const RECT& rect, const std::wstring& value,
+    std::wstring* issue) {
+  IUIAutomation* automation = nullptr;
+  IUIAutomationElement* element = nullptr;
+  IUIAutomationValuePattern* pattern = nullptr;
+  bool updated = false;
+  const POINT point = {
+    (rect.left + rect.right) / 2,
+    (rect.top + rect.bottom) / 2
+  };
+
+  if (!SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+      IID_IUIAutomation, reinterpret_cast<void**>(&automation))) || !automation) {
+    *issue = L"value-uia-unavailable";
+    return false;
+  }
+  if (!SUCCEEDED(automation->ElementFromPoint(point, &element)) || !element) {
+    *issue = L"value-element-not-found";
+    automation->Release();
+    return false;
+  }
+  CONTROLTYPEID type = 0;
+  if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_EditControlTypeId) {
+    *issue = L"value-element-type-mismatch";
+  } else if (!SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
+      IID_IUIAutomationValuePattern, reinterpret_cast<void**>(&pattern))) || !pattern) {
+    *issue = L"value-pattern-unavailable";
+  } else {
+    BOOL readOnly = TRUE;
+    if (!SUCCEEDED(pattern->get_CurrentIsReadOnly(&readOnly)) || readOnly) {
+      *issue = L"value-readonly";
+    } else if (!SUCCEEDED(element->SetFocus())) {
+      *issue = L"value-focus-failed";
+    } else {
+      BSTR requested = SysAllocStringLen(value.c_str(), static_cast<UINT>(value.size()));
+      if (!requested) {
+        *issue = L"value-allocation-failed";
+      } else {
+        const HRESULT setResult = pattern->SetValue(requested);
+        SysFreeString(requested);
+        if (FAILED(setResult)) {
+          *issue = L"value-set-failed";
+        } else {
+          Sleep(150);
+          BSTR actual = nullptr;
+          const bool readBack = SUCCEEDED(pattern->get_CurrentValue(&actual)) &&
+              actual && std::wstring(actual, SysStringLen(actual)) == value;
+          if (actual) SysFreeString(actual);
+          if (readBack) updated = true;
+          else *issue = L"value-readback-mismatch";
+        }
+      }
+    }
+  }
+
+  if (pattern) pattern->Release();
+  if (element) element->Release();
+  if (automation) automation->Release();
+  return updated;
+}
+
+static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
+  IUIAutomation* automation = nullptr;
+  IUIAutomationElement* element = nullptr;
+  IUIAutomationInvokePattern* invoke = nullptr;
+  const POINT point = {
+    (rect.left + rect.right) / 2,
+    (rect.top + rect.bottom) / 2
+  };
+  if (!SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+      IID_IUIAutomation, reinterpret_cast<void**>(&automation))) || !automation) {
+    *issue = L"button-uia-unavailable";
+    return false;
+  }
+  if (!SUCCEEDED(automation->ElementFromPoint(point, &element)) || !element) {
+    *issue = L"button-element-not-found";
+    automation->Release();
+    return false;
+  }
+  CONTROLTYPEID type = 0;
+  if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_ButtonControlTypeId) {
+    *issue = L"button-element-type-mismatch";
+  } else if (!SUCCEEDED(element->GetCurrentPatternAs(UIA_InvokePatternId,
+      IID_IUIAutomationInvokePattern, reinterpret_cast<void**>(&invoke))) || !invoke) {
+    *issue = L"button-invoke-pattern-unavailable";
+  } else if (FAILED(invoke->Invoke())) {
+    *issue = L"button-invoke-failed";
+  }
+
+  const bool invoked = invoke != nullptr && issue->empty();
+  if (invoke) invoke->Release();
+  if (element) element->Release();
+  if (automation) automation->Release();
+  return invoked;
+}
+
+static bool EnterShortcut(HWND hwnd, const ShortcutControls& controls,
+    const std::wstring& reportCode, std::wstring* issue) {
+  if (!hwnd || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) {
+    *issue = L"target-not-visible";
+    return false;
+  }
+  if (!HasForeground(hwnd)) {
+    *issue = L"target-not-foreground";
+    return false;
+  }
+  if (!SetShortcutValue(controls.field, reportCode, issue)) return false;
+  if (!HasForeground(hwnd) || IsIconic(hwnd)) {
+    *issue = L"target-lost-before-invoke";
+    return false;
+  }
+  if (!InvokeShortcutButton(controls.ok, issue)) return false;
+  Sleep(350);
+  if (!IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) {
+    *issue = L"target-hidden-after-invoke";
+    return false;
+  }
+  return true;
 }
 
 static bool OpenShortcut(HWND hwnd, const std::wstring& reportCode = L"02.05.01") {
@@ -3056,6 +3140,9 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             const HWND activePopup=GetLastActivePopup(target.hwnd);
             const std::wstring popupClass=activePopup&&activePopup!=target.hwnd?ClassName(activePopup):L"none";
             result+=L":exists="+std::to_wstring(IsWindow(target.hwnd)?1:0)+
+              L":visible="+std::to_wstring(IsWindowVisible(target.hwnd)?1:0)+
+              L":minimized="+std::to_wstring(IsIconic(target.hwnd)?1:0)+
+              L":foreground="+std::to_wstring(HasForeground(target.hwnd)?1:0)+
               L":enabled="+std::to_wstring(IsWindowEnabled(target.hwnd)?1:0)+
               L":popup="+std::to_wstring(activePopup!=target.hwnd?1:0)+
               L":popup_visible="+std::to_wstring(activePopup&&IsWindowVisible(activePopup)?1:0)+
@@ -3085,9 +3172,15 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             for (int attempt = 0; attempt < shortcutControlAttempts; ++attempt) {
               const ShortcutControls controls = FindShortcutControls(candidate);
               if (controls.found) {
-                shortcutOpened = EnterShortcut(controls, reportCode);
+                std::wstring shortcutIssue;
+                shortcutOpened = EnterShortcut(candidate, controls, reportCode, &shortcutIssue);
+                if (!shortcutOpened) result = L"shortcut-" + shortcutIssue;
                 break;
               }
+              result = L"shortcut-controls-not-found:f=" +
+                  std::to_wstring(controls.fieldCount) + L":b=" +
+                  std::to_wstring(controls.buttonCount) + L":m=" +
+                  std::to_wstring(controls.matchCount);
               if (attempt + 1 < shortcutControlAttempts) Sleep(350);
             }
             if (!shortcutOpened) continue;
@@ -3114,7 +3207,15 @@ static napi_value Act(napi_env env, napi_callback_info info) {
                 // warehouse/deposit/area/count controls and read back values
                 // before any filter is entered.
                 HWND report = WaitFor021101Window(120, false);
-                if (report) result = L"ok";
+                if (report) {
+                  result = L"ok";
+                } else {
+                  result = L"shortcut-no-report-window:visible=" +
+                      std::to_wstring(IsWindowVisible(candidate) ? 1 : 0) +
+                      L":minimized=" + std::to_wstring(IsIconic(candidate) ? 1 : 0) +
+                      L":enabled=" + std::to_wstring(IsWindowEnabled(candidate) ? 1 : 0) +
+                      L":foreground=" + std::to_wstring(HasForeground(candidate) ? 1 : 0);
+                }
                 break;
               } else {
                 TargetWindow report = { nullptr, false, -1, {} };
