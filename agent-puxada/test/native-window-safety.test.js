@@ -42,6 +42,9 @@ assert.match(shortcutFlow, /SetShortcutValue/);
 assert.match(shortcutFlow, /InvokeShortcutButton/);
 assert.doesNotMatch(shortcutFlow, /ClickPoint|SendInput|Key\(/);
 
+const act = section("static napi_value Act(", "static napi_value Init(");
+assert.doesNotMatch(act, /target\.candidates/);
+
 assert.match(source, /shortcut-no-report-window:visible=/);
 assert.match(source, /:minimized=/);
 
