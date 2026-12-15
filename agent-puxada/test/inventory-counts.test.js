@@ -15,6 +15,31 @@ assert.strictEqual(
  diagnostics.inventoryCountErrorCode("021101_PDF_DOWNLOAD_TIMEOUT: no-dialog; hotkey=alt-s-sent; recent=0; partial=0"),
  "DOWNLOAD_PDF_TIMEOUT_NO_DIALOG_ALT_S_SENT_N0_P0"
 );
+
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-no-report-window:visible=1:minimized=1:enabled=1:foreground=0_stage_shortcut021101"),
+ "ATALHO_V1_M1_E1_FG0"
+);
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-controls-not-found:f=2:b=1:m=0_stage_shortcut"),
+ "ATALHO_F2_B1_M0"
+);
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-window-disabled_stage_shortcut021101"),
+ "ATALHO_JANELA_DESABILITADA"
+);
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-value-set-or-readback-failed_stage_shortcut"),
+ "ATALHO_VALUE_SET_OR_READBACK_FAILED"
+);
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_shortcut-button-invoke-or-default-action-failed_stage_shortcut"),
+ "ATALHO_BUTTON_INVOKE_OR_DEFAULT_ACTION_FAILED"
+);
+assert.strictEqual(
+ diagnostics.inventoryCountErrorCode("EDGE_NATIVE_window-not-foreground:exists=1:visible=1:minimized=0:foreground=0:enabled=1:popup=0:popup_visible=0:popup_enabled=0:popup_class=Chrome_WidgetWin_1_stage_shortcut"),
+ "FOCUS_E1_V1_M0_FG0_N1_P0_PV0_PE0_CCHROME_WIDGETWIN_1"
+);
 assert.strictEqual(
  diagnostics.inventoryCountErrorCode("021101_CSV_DOWNLOAD_TIMEOUT: no-dialog; hotkey=enter+alt-s-sent; recent=1; partial=1"),
  "DOWNLOAD_CSV_TIMEOUT_NO_DIALOG_ENTER_ALT_S_SENT_N1_P1"
@@ -33,7 +58,7 @@ assert.strictEqual(
   for(const d of [created.monthDirectory,created.depositDirectory,created.csvDirectory,created.pdfDirectory])assert.ok(fs.statSync(d).isDirectory());
   assert.strictEqual(inventory.ensureOutputDirectories(base,"2026-11-26",null).monthDirectory,created.monthDirectory);
 
-  let exports=0,exportJob=null;
+  let exports=0,exportJob=null,idleMs=0;
   const sourceDir=path.join(base,"source");fs.mkdirSync(sourceDir);
   const csvSource=path.join(sourceDir,"count.csv.inf"),pdfSource=path.join(sourceDir,"count.pdf");
   fs.writeFileSync(csvSource,"sku;produto\n"+ "123;Produto de teste\n".repeat(6));
@@ -43,7 +68,7 @@ assert.strictEqual(
       id:"6",countId:"6",sector:"DEVOLUÇÃO",label:"DEVOLUÇÃO",
       warehouse:"1",areaFrom:"1",areaTo:"1",folder:"06 - Depósito DEVOLUÇÃO"
     }]}},
-    existingEdge:{desktopUnlocked:()=>true,idleMilliseconds:()=>0},
+    existingEdge:{desktopUnlocked:()=>true,idleMilliseconds:()=>idleMs},
     promax:{isConfigured:async()=>true,exportInventoryCount:async(job)=>{exports++;exportJob=job;return{csvPath:csvSource,pdfPath:pdfSource};}},
     root:base,now,log:()=>{}
   };
@@ -51,6 +76,19 @@ assert.strictEqual(
   assert.strictEqual(blocked.status,"desktop-active");
   assert.strictEqual(exports,0);
 
+  const forcedWhileActive=await inventory.syncDaily({...opts,force:true});
+  assert.strictEqual(forcedWhileActive.status,"desktop-active");
+  assert.strictEqual(exports,0);
+
+  idleMs=30000;
+  const originalReadinessCheck=opts.promax.isConfigured;
+  opts.promax.isConfigured=async()=>{idleMs=0;return true;};
+  const resumedDuringReadiness=await inventory.syncDaily({...opts,force:true});
+  assert.strictEqual(resumedDuringReadiness.status,"desktop-active");
+  assert.strictEqual(exports,0);
+  opts.promax.isConfigured=originalReadinessCheck;
+
+  idleMs=30000;
   const forced=await inventory.syncDaily({...opts,force:true});
   assert.strictEqual(forced.status,"saved");
   assert.strictEqual(exports,1);

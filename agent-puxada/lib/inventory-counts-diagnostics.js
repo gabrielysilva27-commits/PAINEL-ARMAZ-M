@@ -27,11 +27,26 @@ function inventoryCountErrorCode(message) {
       (endereco !== undefined ? "X" + endereco : "") +
       (posicao !== undefined ? "Y" + posicao : "");
   }
-  const focusDetail = raw.match(/window-not-foreground:exists=(\d+):enabled=(\d+):popup=(\d+):popup_visible=(\d+):popup_enabled=(\d+):popup_class=([A-Za-z0-9_#-]+)/i);
+  if (/shortcut-window-disabled/i.test(raw)) return "ATALHO_JANELA_DESABILITADA";
+  const shortcutWindow = raw.match(/shortcut-no-report-window:visible=(\d+):minimized=(\d+):enabled=(\d+):foreground=(\d+)(?:_stage_[A-Za-z0-9_]+)?/i);
+  if (shortcutWindow) {
+    return "ATALHO_V" + shortcutWindow[1] + "_M" + shortcutWindow[2] +
+      "_E" + shortcutWindow[3] + "_FG" + shortcutWindow[4];
+  }
+  const shortcutControls = raw.match(/shortcut-controls-not-found:f=(\d+):b=(\d+):m=(\d+)(?:_stage_[A-Za-z0-9_]+)?/i);
+  if (shortcutControls) {
+    return "ATALHO_F" + shortcutControls[1] + "_B" + shortcutControls[2] + "_M" + shortcutControls[3];
+  }
+  const shortcutIssue = raw.match(/shortcut-(value-uia-unavailable|value-element-not-found|value-element-type-mismatch|value-pattern-unavailable|value-readonly|value-focus-failed|value-allocation-failed|value-set-failed|value-readback-mismatch|value-set-or-readback-failed|button-uia-unavailable|button-element-not-found|button-element-type-mismatch|button-invoke-pattern-unavailable|button-invoke-failed|button-invoke-or-default-action-failed|target-not-visible|target-not-foreground|target-lost-before-invoke|target-hidden-after-invoke)(?:_stage_[A-Za-z0-9_]+)?/i);
+  if (shortcutIssue) {
+    return "ATALHO_" + shortcutIssue[1].replace(/-/g, "_").toUpperCase();
+  }
+  const focusDetail = raw.match(/window-not-foreground:exists=(\d+):visible=(\d+):minimized=(\d+):foreground=(\d+):enabled=(\d+):popup=(\d+):popup_visible=(\d+):popup_enabled=(\d+):popup_class=([A-Za-z0-9_#-]+?)(?:_stage_[A-Za-z0-9_]+)?$/i);
   if (focusDetail) {
-    return "FOCUS_E" + focusDetail[1] + "_N" + focusDetail[2] +
-      "_P" + focusDetail[3] + "_V" + focusDetail[4] +
-      "_PE" + focusDetail[5] + "_C" + focusDetail[6].slice(0,18).toUpperCase();
+    return "FOCUS_E" + focusDetail[1] + "_V" + focusDetail[2] +
+      "_M" + focusDetail[3] + "_FG" + focusDetail[4] + "_N" + focusDetail[5] +
+      "_P" + focusDetail[6] + "_PV" + focusDetail[7] + "_PE" + focusDetail[8] +
+      "_C" + focusDetail[9].slice(0,18).toUpperCase();
   }
   const filterDetail = raw.match(/021101-filter-controls-not-found:(filter-fields:[A-Za-z0-9_=:-]+)/i);
   if (filterDetail) {

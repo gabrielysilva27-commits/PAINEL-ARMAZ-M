@@ -129,6 +129,8 @@ jobs:
           node --check agent-puxada/lib/inventory-counts.js
           node --check agent-puxada/lib/oor-sync.js
           node agent-puxada/test/inventory-counts.test.js
+          node agent-puxada/test/inventory-counts-retry.test.js
+          node agent-puxada/test/native-window-safety.test.js
           node agent-puxada/test/session.test.js
           node agent-puxada/test/oor020502.test.js
           node agent-puxada/test/oor-sync.test.js
