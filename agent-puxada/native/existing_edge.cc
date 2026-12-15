@@ -1137,11 +1137,16 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
         r.top <= window.top + 100 || r.top >= window.top + height / 3 ||
         r.right > window.right + 8 || r.bottom > window.bottom)
       continue;
-    if (control.type == UIA_EditControlTypeId && r.right-r.left >= 65 &&
-        r.right-r.left <= 260 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
+    if ((control.type == UIA_EditControlTypeId ||
+         control.legacyRole == ROLE_SYSTEM_TEXT ||
+         control.legacyRole == ROLE_SYSTEM_COMBOBOX) &&
+        r.right-r.left >= 65 && r.right-r.left <= 260 &&
+        r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
       appendUniqueRect(&fields, r);
-    else if (control.type == UIA_ButtonControlTypeId && r.right-r.left >= 16 &&
-        r.right-r.left <= 65 && r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
+    else if ((control.type == UIA_ButtonControlTypeId ||
+              control.legacyRole == ROLE_SYSTEM_PUSHBUTTON) &&
+        r.right-r.left >= 16 && r.right-r.left <= 65 &&
+        r.bottom-r.top >= 15 && r.bottom-r.top <= 50)
       appendUniqueRect(&buttons, r);
   }
   result.fieldCount = static_cast<int>(fields.size());
@@ -1184,14 +1189,27 @@ static bool SetShortcutValue(const RECT& rect, const std::wstring& value,
     automation->Release();
     return false;
   }
+
   CONTROLTYPEID type = 0;
-  if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_EditControlTypeId) {
+  element->get_CurrentControlType(&type);
+  LONG legacyRole = 0;
+  VARIANT roleValue;
+  VariantInit(&roleValue);
+  if (SUCCEEDED(element->GetCurrentPropertyValue(UIA_LegacyIAccessibleRolePropertyId,
+      &roleValue)) && roleValue.vt == VT_I4) legacyRole = roleValue.lVal;
+  VariantClear(&roleValue);
+
+  // IE Mode can expose the same HTML input as a Custom UIA element carrying
+  // only its MSAA text/combobox role. Accept that role, then still require a
+  // writable ValuePattern or LegacyIAccessible pattern and a verified readback.
+  const bool editable = type == UIA_EditControlTypeId ||
+      type == UIA_ComboBoxControlTypeId ||
+      legacyRole == ROLE_SYSTEM_TEXT || legacyRole == ROLE_SYSTEM_COMBOBOX;
+  if (!editable) {
     *issue = L"value-element-type-mismatch";
   } else if (!SUCCEEDED(element->SetFocus())) {
     *issue = L"value-focus-failed";
   } else {
-    // Prefer the modern ValuePattern, but retain the IE/MSAA bridge used by
-    // older Promax builds when Edge does not expose that pattern.
     if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
         IID_IUIAutomationValuePattern, reinterpret_cast<void**>(&pattern))) && pattern) {
       BOOL readOnly = TRUE;
@@ -1216,8 +1234,10 @@ static bool SetShortcutValue(const RECT& rect, const std::wstring& value,
         SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
             IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
         legacy) {
-      const HRESULT setResult = legacy->SetValue(value.c_str());
-      if (SUCCEEDED(setResult)) {
+      LONG role = 0;
+      const bool legacyEditable = SUCCEEDED(legacy->get_CurrentRole(&role)) &&
+          (role == ROLE_SYSTEM_TEXT || role == ROLE_SYSTEM_COMBOBOX);
+      if (legacyEditable && SUCCEEDED(legacy->SetValue(value.c_str()))) {
         Sleep(150);
         BSTR actual = nullptr;
         const bool readBack = SUCCEEDED(legacy->get_CurrentValue(&actual)) &&
@@ -1257,8 +1277,30 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
     automation->Release();
     return false;
   }
+
   CONTROLTYPEID type = 0;
-  if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_ButtonControlTypeId) {
+  element->get_CurrentControlType(&type);
+  LONG legacyRole = 0;
+  VARIANT roleValue;
+  VariantInit(&roleValue);
+  if (SUCCEEDED(element->GetCurrentPropertyValue(UIA_LegacyIAccessibleRolePropertyId,
+      &roleValue)) && roleValue.vt == VT_I4) legacyRole = roleValue.lVal;
+  VariantClear(&roleValue);
+
+  // IE Mode may publish the Promax OK button as a Custom UIA element with
+  // only the legacy PushButton role. Confirm that role before invoking it.
+  bool buttonControl = type == UIA_ButtonControlTypeId ||
+      legacyRole == ROLE_SYSTEM_PUSHBUTTON;
+  if (!buttonControl &&
+      SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
+          IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
+      legacy) {
+    LONG role = 0;
+    buttonControl = SUCCEEDED(legacy->get_CurrentRole(&role)) &&
+        role == ROLE_SYSTEM_PUSHBUTTON;
+  }
+
+  if (!buttonControl) {
     *issue = L"button-element-type-mismatch";
   } else {
     if (SUCCEEDED(element->GetCurrentPatternAs(UIA_InvokePatternId,
@@ -1267,11 +1309,17 @@ static bool InvokeShortcutButton(const RECT& rect, std::wstring* issue) {
     }
     // IE-mode's MSAA provider commonly exposes a default action without
     // implementing the newer InvokePattern.
-    if (!invoked &&
+    if (!invoked && !legacy &&
         SUCCEEDED(element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId,
             IID_IUIAutomationLegacyIAccessiblePattern, reinterpret_cast<void**>(&legacy))) &&
         legacy) {
-      invoked = SUCCEEDED(legacy->DoDefaultAction());
+      LONG role = 0;
+      if (SUCCEEDED(legacy->get_CurrentRole(&role)) && role == ROLE_SYSTEM_PUSHBUTTON)
+        invoked = SUCCEEDED(legacy->DoDefaultAction());
+    } else if (!invoked && legacy) {
+      LONG role = 0;
+      if (SUCCEEDED(legacy->get_CurrentRole(&role)) && role == ROLE_SYSTEM_PUSHBUTTON)
+        invoked = SUCCEEDED(legacy->DoDefaultAction());
     }
     if (!invoked) *issue = L"button-invoke-or-default-action-failed";
   }
