@@ -3225,6 +3225,12 @@ static napi_value Act(napi_env env, napi_callback_info info) {
                 if (report.hwnd) { result = L"ok"; break; }
               }
             }
+            if (result == L"shortcut-no-report-window") {
+              result += L":visible=" + std::to_wstring(IsWindowVisible(target.hwnd) ? 1 : 0) +
+                  L":minimized=" + std::to_wstring(IsIconic(target.hwnd) ? 1 : 0) +
+                  L":enabled=" + std::to_wstring(IsWindowEnabled(target.hwnd) ? 1 : 0) +
+                  L":foreground=" + std::to_wstring(HasForeground(target.hwnd) ? 1 : 0);
+            }
             break;
           }
         } else if (stage == L"filters") {
