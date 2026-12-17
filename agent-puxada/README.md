@@ -114,3 +114,21 @@ A administração pode solicitar uma única execução imediata da 02.11.01 no P
 A partir da versão 3.2.263, o agente também envia um heartbeat independente para a CONTROL TOWER usando o mesmo token já cadastrado para o computador no Painel Armazém. Essa primeira integração apenas identifica o computador e informa versão, sessão do Promax e estado de calibração. Ela não altera nem consome a fila de Puxada.
 
 As tarefas de Desmembramento de Vales terão uma fila própria no backend da CONTROL TOWER. O código de coleta PCF, as regras de desmembramento e a impressão serão adicionados e homologados como uma rotina separada antes de habilitar qualquer execução automática.
+
+
+## CONTROL TOWER — 03.05.26 · Relatório de Vales
+
+A versão 3.2.264 adiciona uma fila de tarefas independente para a CONTROL TOWER, sem alterar a fila de Puxada do Painel Armazém.
+
+A primeira rotina suportada é **03.05.26 — Relatório de Vales**:
+- Classificação: Vale.
+- Data inicial/final: D-1, calculada para America/Sao_Paulo.
+- Caixa: 0 a 99999.
+- Vale: 0 a 999999.
+- Quebra Página: desmarcada.
+- Verifica os valores dos filtros antes de acionar Visualizar.
+- Tenta capturar CSV; usa PDF como alternativa se essa for a única saída oferecida.
+
+O arquivo bruto é enviado ao armazenamento privado da CONTROL TOWER. Esta primeira etapa **não cruza equipes, não desmembra os vales e não imprime documentos finais**. O cabeçalho e a estrutura do relatório serão homologados com a primeira exportação real, antes da próxima rotina.
+
+A tarefa só é executada quando o desktop está desbloqueado e inativo pelo período de segurança já utilizado pelo agente. A mesma instalação e os mesmos tokens do PC ADM e PC Logística são reaproveitados.
