@@ -37,7 +37,7 @@ async function run() {
   assert.equal(JSON.parse(requests[1].options.body).action, "agent_poll");
   assert.equal(JSON.parse(requests[2].options.body).action, "agent_heartbeat");
   assert.equal(requests[3].options.headers["x-agent-token"], "pa_test_token_for_local_test_000000");
-  assert.equal(requests.filter(x => x.url === DEFAULT_ENDPOINT).length, 6);
+  assert.equal(requests.filter(x => x.url === DEFAULT_ENDPOINT).length, 7);
 
   const failingClient = new ControlTowerApi("pa_test_token_for_local_test_000000", async () => ({
     ok: false,
