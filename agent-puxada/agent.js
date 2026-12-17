@@ -81,7 +81,7 @@ async function main() {
       await api.updateState({
         agent_version: VERSION,
         updater_version: updater.UPDATER_VERSION,
-        capabilities: ["EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","OOR_020502_AUTO","INVENTORY_COUNTS_021101"],
+        capabilities: ["CONTROL_TOWER_BRIDGE_V1","VALES_REPORT_030526","EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","OOR_020502_AUTO","INVENTORY_COUNTS_021101"],
         update_status: "failed",
         update_target_version: VERSION,
         update_error: "Abrir Promax: " + message
@@ -93,6 +93,7 @@ async function main() {
 
   const token = loadAgentToken(ROOT);
   const api = new AgentApi(config.apiUrl, token);
+  const controlTowerApi = new ControlTowerApi(token);
 
   async function info() {
     const calibrationReady = await promax.isConfigured(config, ROOT);
@@ -288,6 +289,89 @@ async function main() {
   process.on("SIGINT", function () { stopping = true; });
   process.on("SIGTERM", function () { stopping = true; });
 
+  async function runControlTowerJob(towerJob) {
+    const jobId = towerJob && towerJob.id;
+    if (!jobId) return;
+    const input = towerJob.input && typeof towerJob.input === "object" ? towerJob.input : {};
+    if (input.routine_code !== "03.05.26") {
+      await controlTowerApi.fail({ job_id:jobId, error:"Rotina não suportada por esta versão do agente." }).catch(()=>{});
+      log("Control Tower: tarefa recusada por código de rotina não suportado.", true);
+      return;
+    }
+
+    const desktopStatus = desktopGate.status(existingEdge, IDLE_REQUIRED_MS);
+    if (desktopStatus !== "ready") {
+      await controlTowerApi.defer({
+        job_id:jobId,
+        reason:"Desktop bloqueado ou em uso; a rotina 03.05.26 aguarda o computador ficar livre."
+      });
+      log("03.05.26 devolvida à fila: computador não está livre.");
+      return;
+    }
+
+    let heartbeatTimer = null;
+    const reportDate = String(input.report_date || input.date_from || "");
+    try {
+      heartbeatTimer = setInterval(function () {
+        controlTowerApi.heartbeat({
+          job_id:jobId,
+          progress:{
+            stage:"running",
+            message:"Executando relatório 03.05.26 no Promax.",
+            report_date:reportDate
+          }
+        }).catch(function(error) {
+          log("Heartbeat da Control Tower falhou: "+(error.message||String(error)),true);
+        });
+      },30000);
+
+      log("Control Tower: iniciando 03.05.26 — Relatório de Vales ("+reportDate+").");
+      const result = await promax.export030526(towerJob,config,ROOT);
+      if (!result || !result.path || !fs.existsSync(result.path)) {
+        throw new Error("03.05.26 terminou sem arquivo de relatório.");
+      }
+
+      const fileName = path.basename(result.path);
+      const extension = result.format === "pdf" ? "pdf" : "csv";
+      const contentType = extension === "pdf" ? "application/pdf" : "text/csv";
+      const bytes = fs.readFileSync(result.path);
+      const prepared = await controlTowerApi.prepareUpload({
+        job_id:jobId,
+        file_name:fileName,
+        content_type:contentType
+      });
+      await controlTowerApi.uploadSigned(prepared,bytes);
+
+      await controlTowerApi.complete({
+        job_id:jobId,
+        operational_date:reportDate,
+        output:{
+          routine_code:"03.05.26",
+          routine_name:"Relatório de Vales",
+          report_date:reportDate,
+          format:extension,
+          line_count:result.line_count || null,
+          captured_at:new Date().toISOString(),
+          stage:"report-retrieved"
+        },
+        files:[{
+          path:prepared.path,
+          file_name:fileName,
+          content_type:contentType
+        }]
+      });
+      log("Control Tower: relatório 03.05.26 recebido ("+extension.toUpperCase()+"). O cruzamento de equipes não foi executado.");
+    } catch (error) {
+      const message=error && error.message ? error.message : String(error);
+      await controlTowerApi.fail({job_id:jobId,error:message}).catch(function(apiError){
+        log("Falha ao registrar erro da Control Tower: "+(apiError.message||String(apiError)),true);
+      });
+      log("Falha na rotina 03.05.26: "+message,true);
+    } finally {
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+    }
+  }
+
   while (!stopping) {
     let job = null;
     try {
@@ -352,6 +436,31 @@ async function main() {
         }
         await sleep(5000);
         continue;
+      }
+
+      // A fila da Control Tower é independente da fila Puxada. O agente
+      // consulta a Tower primeiro quando o desktop está livre e só então
+      // continua com a fila antiga se não houver uma tarefa da Tower.
+      try {
+        const towerResponse = await controlTowerApi.poll();
+        if (towerResponse && towerResponse.job) {
+          const taskStillQuiet = existingEdge.desktopUnlocked() &&
+            (existingEdge.idleMilliseconds() ?? 0) >= IDLE_REQUIRED_MS;
+          if (!taskStillQuiet) {
+            await controlTowerApi.defer({
+              job_id:towerResponse.job.id,
+              reason:"Desktop voltou a ser usado após a reserva da tarefa."
+            });
+            log("03.05.26 devolvida à fila: houve atividade no computador.");
+          } else {
+            await runControlTowerJob(towerResponse.job);
+          }
+          job = null;
+          await sleep(1200);
+          continue;
+        }
+      } catch (towerError) {
+        log("Fila da Control Tower indisponível: "+(towerError.message||String(towerError)),true);
       }
 
       const response = await api.poll(await info());
