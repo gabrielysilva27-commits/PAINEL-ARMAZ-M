@@ -1,8 +1,8 @@
 {
   "name": "agente-logistica-promax",
-  "version": "3.2.263",
+  "version": "3.2.264",
   "private": true,
-  "description": "Agente local autoatualizável do Painel Armazém e ponte de presença da Control Tower.",
+  "description": "Agente local autoatualizável do Painel Armazém, com rotinas Promax e integração Control Tower.",
   "main": "agent.js",
   "scripts": {
     "start": "node agent.js",
