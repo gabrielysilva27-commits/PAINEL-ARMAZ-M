@@ -256,13 +256,52 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
 
   std::vector<const VisibleControl*> checks;
   std::vector<const VisibleControl*> quebraLabels;
+  size_t rawCheckCount = 0, rawLabelCount = 0;
+
+  // The IE-mode accessibility tree can expose the same physical checkbox
+  // more than once: once through UIA and again through MSAA, with slightly
+  // different rectangles. Collapse only overlapping representations of the
+  // same on-screen element; distinct checkboxes remain ambiguous and fail closed.
+  auto samePhysicalControl = [](const VisibleControl& a, const VisibleControl& b) {
+    const int aw = a.rect.right-a.rect.left;
+    const int ah = a.rect.bottom-a.rect.top;
+    const int bw = b.rect.right-b.rect.left;
+    const int bh = b.rect.bottom-b.rect.top;
+    if (aw <= 0 || ah <= 0 || bw <= 0 || bh <= 0) return false;
+    const int left = std::max(a.rect.left,b.rect.left);
+    const int top = std::max(a.rect.top,b.rect.top);
+    const int right = std::min(a.rect.right,b.rect.right);
+    const int bottom = std::min(a.rect.bottom,b.rect.bottom);
+    const int intersection = std::max(0,right-left)*std::max(0,bottom-top);
+    const int smallerArea = std::min(aw*ah,bw*bh);
+    if (smallerArea > 0 && intersection*100 >= smallerArea*78) return true;
+    const int acx=(a.rect.left+a.rect.right)/2;
+    const int acy=(a.rect.top+a.rect.bottom)/2;
+    const int bcx=(b.rect.left+b.rect.right)/2;
+    const int bcy=(b.rect.top+b.rect.bottom)/2;
+    return std::abs(acx-bcx)<=5 && std::abs(acy-bcy)<=5 &&
+        std::abs(aw-bw)<=8 && std::abs(ah-bh)<=8;
+  };
+  auto appendUnique = [&](std::vector<const VisibleControl*>& list,
+                          const VisibleControl& candidate) {
+    if (std::none_of(list.begin(),list.end(),[&](const VisibleControl* prior) {
+          return samePhysicalControl(*prior,candidate);
+        })) list.push_back(&candidate);
+  };
+
   for (const auto& c : controls) {
     const std::wstring name = Normalize021101(c.name);
     if (name.find(L"quebrapagina") == std::wstring::npos) continue;
     if (c.type == UIA_CheckBoxControlTypeId ||
-        c.legacyRole == ROLE_SYSTEM_CHECKBUTTON) checks.push_back(&c);
-    else quebraLabels.push_back(&c);
+        c.legacyRole == ROLE_SYSTEM_CHECKBUTTON) {
+      ++rawCheckCount;
+      appendUnique(checks,c);
+    } else {
+      ++rawLabelCount;
+      appendUnique(quebraLabels,c);
+    }
   }
+
   if (checks.empty()) {
     for (const auto* label : quebraLabels) {
       const int cy = (label->rect.top + label->rect.bottom) / 2;
@@ -275,20 +314,26 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
         const int dx = label->rect.left - c.rect.right;
         if (dy <= 22 && dx >= -4 && dx < best) { nearest = &c; best = dx; }
       }
-      if (nearest) checks.push_back(nearest);
+      if (nearest) appendUnique(checks,*nearest);
     }
   }
+
   if (checks.empty()) {
     std::vector<const VisibleControl*> visibleChecks;
     for (const auto& c : controls) {
       if (c.type == UIA_CheckBoxControlTypeId ||
-          c.legacyRole == ROLE_SYSTEM_CHECKBUTTON) visibleChecks.push_back(&c);
+          c.legacyRole == ROLE_SYSTEM_CHECKBUTTON)
+        appendUnique(visibleChecks,c);
     }
-    if (visibleChecks.size() == 1 && !quebraLabels.empty()) checks = visibleChecks;
+    if (visibleChecks.size() == 1 && !quebraLabels.empty())
+      checks = visibleChecks;
   }
+
   if (checks.size() != 1) {
     VALES_REPORT_ISSUE = L"quebra-checkbox-count:" + std::to_wstring(checks.size()) +
-        L":labels:" + std::to_wstring(quebraLabels.size());
+        L":labels:" + std::to_wstring(quebraLabels.size()) +
+        L":raw-checks:" + std::to_wstring(rawCheckCount) +
+        L":raw-labels:" + std::to_wstring(rawLabelCount);
     return false;
   }
   VALES_REPORT_ISSUE = L"quebra-pagina-off";
