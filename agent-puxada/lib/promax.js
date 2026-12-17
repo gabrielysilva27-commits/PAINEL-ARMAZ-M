@@ -2292,6 +2292,134 @@ async function export020501(job, config, rootDir, validateCsv) {
   }
 }
 
+async function export030526(job, config, rootDir) {
+  if (process.platform !== "win32" || !existingEdge.probe().available) {
+    throw new Error("030526_EDGE_NATIVE_UNAVAILABLE");
+  }
+  const input = job && job.input && typeof job.input === "object" ? job.input : job;
+  const reportDate = String(input.report_date || input.date_from || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate) ||
+      String(input.date_to || reportDate) !== reportDate) {
+    throw new Error("030526_INVALID_D1_DATE");
+  }
+  const vals = {
+    dateFrom: formatDate(reportDate),
+    dateTo: formatDate(reportDate),
+    caixaFrom: "0",
+    caixaTo: "99999",
+    valeFrom: "0",
+    valeTo: "999999"
+  };
+  const since = Date.now();
+
+  async function action(stage, values) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { return existingEdge.act(stage, values || {}); }
+      catch (error) {
+        const message = String(error && error.message || error);
+        if (attempt === 2 || !/window-not-foreground/.test(message)) throw error;
+        await sleep(900);
+      }
+    }
+  }
+
+  let formReady = false;
+  try {
+    await action("filters030526", vals);
+    formReady = true;
+  } catch (error) {
+    const message = String(error && error.message || error);
+    if (!/window-not-found/.test(message)) throw error;
+  }
+  if (!formReady) {
+    await action("shortcut030526");
+    await sleep(1800);
+    await action("filters030526", vals);
+  }
+
+  await sleep(1800);
+  const dir = path.join(rootDir, "downloads");
+  fs.mkdirSync(dir, { recursive: true });
+
+  let csvClickError = null;
+  try { await action("csv030526"); }
+  catch (error) { csvClickError = error; }
+
+  let csvSaved = null;
+  if (!csvClickError) {
+    const dialogTarget = path.join(dir, "030526_vales_" + reportDate.replace(/-/g, "") + ".csv");
+    if (!newestCandidate(since, /\.inf$|\.csv$/i)) {
+      try { existingEdge.saveDialog(dialogTarget); }
+      catch (error) {
+        if (!/save-dialog-not-found/.test(String(error && error.message || error))) throw error;
+      }
+    }
+    let prior = null, stable = 0;
+    csvSaved = await waitUntil(async function () {
+      const current = fs.existsSync(dialogTarget)
+        ? { path: dialogTarget, size: fs.statSync(dialogTarget).size, mtimeMs: fs.statSync(dialogTarget).mtimeMs }
+        : newestCandidate(since, /\.inf$|\.csv$/i);
+      if (!current) return null;
+      stable = prior && prior.path === current.path && prior.size === current.size ? stable + 1 : 0;
+      prior = current;
+      return stable >= 2 ? current : null;
+    }, 35000, 700).catch(function () { return null; });
+  }
+
+  if (csvSaved) {
+    const raw = fs.readFileSync(csvSaved.path);
+    const head = raw.subarray(0, 3000).toString("latin1");
+    if (raw.length < 20 || /<html|<!doctype|<form/i.test(head)) {
+      throw new Error("030526_CSV_INVALID: o arquivo baixado está vazio ou contém HTML, não dados do relatório.");
+    }
+    const target = path.join(dir, "030526_vales_" + reportDate.replace(/-/g, "") + "_" + Date.now() + ".csv");
+    fs.writeFileSync(target, raw);
+    const rowCount = raw.toString("latin1").split(/\r?\n/).filter(Boolean).length;
+    return { path: target, format: "csv", report_date: reportDate, line_count: Math.max(0, rowCount - 1) };
+  }
+
+  let pdfClickError = null;
+  try { await action("pdf030526"); }
+  catch (error) { pdfClickError = error; }
+  if (!pdfClickError) {
+    const dialogTarget = path.join(dir, "030526_vales_" + reportDate.replace(/-/g, "") + ".pdf");
+    if (!newestCandidate(since, /\.pdf$/i)) {
+      try { existingEdge.saveDialog(dialogTarget); }
+      catch (error) {
+        if (!/save-dialog-not-found/.test(String(error && error.message || error))) throw error;
+      }
+    }
+    let prior = null, stable = 0;
+    const pdfSaved = await waitUntil(async function () {
+      const current = fs.existsSync(dialogTarget)
+        ? { path: dialogTarget, size: fs.statSync(dialogTarget).size, mtimeMs: fs.statSync(dialogTarget).mtimeMs }
+        : newestCandidate(since, /\.pdf$/i);
+      if (!current) return null;
+      stable = prior && prior.path === current.path && prior.size === current.size ? stable + 1 : 0;
+      prior = current;
+      return stable >= 2 ? current : null;
+    }, 30000, 700).catch(function () { return null; });
+
+    if (pdfSaved) {
+      const bytes = fs.readFileSync(pdfSaved.path);
+      if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
+        throw new Error("030526_PDF_INVALID: a exportação não gerou um PDF válido.");
+      }
+      const target = path.join(dir, "030526_vales_" + reportDate.replace(/-/g, "") + "_" + Date.now() + ".pdf");
+      fs.copyFileSync(pdfSaved.path, target);
+      return { path: target, format: "pdf", report_date: reportDate };
+    }
+  }
+
+  throw new Error(
+    "030526_EXPORT_NOT_FOUND: os filtros foram preenchidos e enviados para Visualizar, " +
+    "mas nenhum CSV/PDF novo foi capturado. CSV=" +
+    String(csvClickError && csvClickError.message || "download não localizado") +
+    "; PDF=" + String(pdfClickError && pdfClickError.message || "download não localizado") +
+    ". Precisamos conferir a tela de resultado do relatório no Promax."
+  );
+}
+
 async function openCalibrationBrowser(config, rootDir) {
   await retireManagedSession(config, rootDir);
   const url = String(config.promax && config.promax.url || "https://imperio.promaxcloud.com.br").trim();
@@ -2307,4 +2435,4 @@ async function openCalibrationBrowser(config, rootDir) {
   }
 }
 
-module.exports = { isConfigured, readinessError, missingSelectors, openCalibrationBrowser, export020501, export031120, export03023601, export030519, exportInventoryCount, normalEdgeStatus: () => LAST_NORMAL_EDGE_STATUS };
+module.exports = { isConfigured, readinessError, missingSelectors, openCalibrationBrowser, export020501, export031120, export03023601, export030519, export030526, exportInventoryCount, normalEdgeStatus: () => LAST_NORMAL_EDGE_STATUS };
