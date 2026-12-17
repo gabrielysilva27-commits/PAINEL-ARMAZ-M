@@ -38,6 +38,116 @@ static bool SelectValesClassification(const VisibleControl& control) {
   return selected == L"vale" || selected == L"vales";
 }
 
+static std::vector<VisibleControl> ResolveValesPairByLabel(
+    const std::vector<VisibleControl>& controls,
+    const std::vector<VisibleControl>& inputs,
+    const wchar_t* key,
+    size_t* labelMatches) {
+  struct Match { int score; VisibleControl field; };
+  std::vector<Match> combined, bestGroup;
+  int bestGroupScore = 100000000;
+  *labelMatches = 0;
+  auto sameRect = [](const VisibleControl& a, const VisibleControl& b) {
+    return a.rect.left == b.rect.left && a.rect.top == b.rect.top &&
+        a.rect.right == b.rect.right && a.rect.bottom == b.rect.bottom;
+  };
+  auto centerX = [](const VisibleControl& c) {
+    return (c.rect.left + c.rect.right) / 2;
+  };
+  auto centerY = [](const VisibleControl& c) {
+    return (c.rect.top + c.rect.bottom) / 2;
+  };
+
+  for (const auto& label : controls) {
+    const std::wstring name = Normalize021101(label.name);
+    if (name.find(key) == std::wstring::npos) continue;
+    ++(*labelMatches);
+    std::vector<Match> local;
+
+    // Some Promax IE-mode builds expose the category directly on each edit.
+    if ((label.type == UIA_EditControlTypeId ||
+         label.legacyRole == ROLE_SYSTEM_TEXT) &&
+        std::any_of(inputs.begin(), inputs.end(),
+            [&](const VisibleControl& field) { return sameRect(field, label); })) {
+      local.push_back({-1000, label});
+    }
+
+    // Other builds expose a static caption beside or immediately above the
+    // two editable endpoints. Only text inputs from the report's right-hand
+    // filter area are considered; the classification combo is never a range.
+    if (Is021101Label(label)) {
+      const int labelX = centerX(label);
+      const int labelY = centerY(label);
+      for (const auto& field : inputs) {
+        const int fieldX = centerX(field);
+        const int fieldY = centerY(field);
+        const int horizontalGap = field.rect.left - label.rect.right;
+        const int verticalGap = field.rect.top - label.rect.bottom;
+        const bool sameRow = std::abs(fieldY-labelY) <= 42 &&
+            horizontalGap >= -18 && horizontalGap <= 430;
+        const bool belowLabel = verticalGap >= -8 && verticalGap <= 115 &&
+            std::abs(fieldX-labelX) <= 190;
+        if (sameRow) {
+          local.push_back({std::abs(fieldY-labelY)*5 +
+              std::max(0,horizontalGap), field});
+        } else if (belowLabel) {
+          local.push_back({240 + std::max(0,verticalGap)*4 +
+              std::abs(fieldX-labelX)*2, field});
+        }
+      }
+    }
+
+    std::sort(local.begin(), local.end(), [](const Match& a, const Match& b) {
+      if (a.score != b.score) return a.score < b.score;
+      if (a.field.rect.left != b.field.rect.left)
+        return a.field.rect.left < b.field.rect.left;
+      return a.field.rect.top < b.field.rect.top;
+    });
+    std::vector<Match> uniqueLocal;
+    for (const auto& match : local) {
+      if (!std::any_of(uniqueLocal.begin(), uniqueLocal.end(),
+          [&](const Match& prior) { return sameRect(prior.field, match.field); }))
+        uniqueLocal.push_back(match);
+    }
+
+    if (uniqueLocal.size() >= 2) {
+      const int total = uniqueLocal[0].score + uniqueLocal[1].score;
+      if (total < bestGroupScore) {
+        bestGroupScore = total;
+        bestGroup.assign(uniqueLocal.begin(), uniqueLocal.begin()+2);
+      }
+    }
+    combined.insert(combined.end(), uniqueLocal.begin(), uniqueLocal.end());
+  }
+
+  std::vector<Match> selected = bestGroup;
+  if (selected.size() < 2) {
+    std::sort(combined.begin(), combined.end(), [](const Match& a, const Match& b) {
+      if (a.score != b.score) return a.score < b.score;
+      if (a.field.rect.left != b.field.rect.left)
+        return a.field.rect.left < b.field.rect.left;
+      return a.field.rect.top < b.field.rect.top;
+    });
+    selected.clear();
+    for (const auto& match : combined) {
+      if (!std::any_of(selected.begin(), selected.end(),
+          [&](const Match& prior) { return sameRect(prior.field, match.field); }))
+        selected.push_back(match);
+      if (selected.size() == 2) break;
+    }
+  }
+
+  if (selected.size() != 2) return {};
+  if (std::abs(centerY(selected[0].field)-centerY(selected[1].field)) > 65)
+    return {};
+  std::vector<VisibleControl> result = {selected[0].field, selected[1].field};
+  std::sort(result.begin(), result.end(), [](const VisibleControl& a, const VisibleControl& b) {
+    if (a.rect.left != b.rect.left) return a.rect.left < b.rect.left;
+    return a.rect.top < b.rect.top;
+  });
+  return result;
+}
+
 static bool FillVales(HWND hwnd, const std::wstring* values) {
   VALES_REPORT_ISSUE = L"window";
   RECT window = {};
@@ -48,7 +158,9 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
     return false;
   }
 
-  auto controls = Controls(hwnd);
+  // Promax's IE-mode filter form can expose editable fields only through MSAA.
+  // Use the combined UIA + legacy accessibility tree for this routine.
+  auto controls = Controls021101(hwnd);
   bool hasVisualize = false;
   const VisibleControl* back = nullptr;
   for (const auto& c : controls) {
@@ -59,7 +171,7 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
     VALES_REPORT_ISSUE = L"return-to-filter";
     if (!ClickControl(*back)) return false;
     Sleep(1200);
-    controls = Controls(hwnd);
+    controls = Controls021101(hwnd);
   }
 
   std::vector<const VisibleControl*> combos;
@@ -96,68 +208,38 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
   }
   if (!SelectValesClassification(*classification)) return false;
 
+  // Re-scan after the selection: Promax may rebuild the form's accessibility
+  // tree when the classification changes.
+  Sleep(250);
+  controls = Controls021101(hwnd);
+
   std::vector<VisibleControl> inputs;
   for (const auto& c : controls) {
-    if (!Is021101Input(c)) continue;
+    if (c.type != UIA_EditControlTypeId &&
+        c.legacyRole != ROLE_SYSTEM_TEXT) continue;
     const int centerX = (c.rect.left + c.rect.right) / 2;
+    const int centerY = (c.rect.top + c.rect.bottom) / 2;
     if (centerX < window.left + width * 0.57) continue;
-    if (c.rect.top < window.top + 145 || c.rect.top > window.top + 470) continue;
+    if (centerY < window.top + 145 || centerY > window.top + 470) continue;
     if (c.rect.right - c.rect.left < 24 || c.rect.bottom - c.rect.top < 8) continue;
-    inputs.push_back(c);
+    if (!std::any_of(inputs.begin(), inputs.end(), [&](const VisibleControl& prior) {
+          return prior.rect.left == c.rect.left && prior.rect.top == c.rect.top &&
+              prior.rect.right == c.rect.right && prior.rect.bottom == c.rect.bottom;
+        })) inputs.push_back(c);
   }
-  std::sort(inputs.begin(), inputs.end(), [](const VisibleControl& a, const VisibleControl& b) {
-    if (abs(a.rect.top - b.rect.top) > 8) return a.rect.top < b.rect.top;
-    return a.rect.left < b.rect.left;
-  });
 
-  std::vector<std::vector<VisibleControl>> rows;
-  for (const auto& input : inputs) {
-    if (rows.empty() || abs(input.rect.top - rows.back()[0].rect.top) > 10) {
-      rows.push_back({input});
-    } else {
-      rows.back().push_back(input);
-    }
-  }
-  std::vector<std::vector<VisibleControl>> pairs;
-  for (auto& row : rows) {
-    std::sort(row.begin(), row.end(), [](const VisibleControl& a, const VisibleControl& b) {
-      return a.rect.left < b.rect.left;
-    });
-    if (row.size() == 2) pairs.push_back(row);
-  }
-  if (pairs.size() != 3) {
-    VALES_REPORT_ISSUE = L"filter-pairs:" + std::to_wstring(pairs.size()) +
-        L":inputs:" + std::to_wstring(inputs.size());
+  size_t dateLabels = 0, caixaLabels = 0, valeLabels = 0;
+  const auto date = ResolveValesPairByLabel(controls, inputs, L"data", &dateLabels);
+  const auto caixa = ResolveValesPairByLabel(controls, inputs, L"caixa", &caixaLabels);
+  const auto vale = ResolveValesPairByLabel(controls, inputs, L"vale", &valeLabels);
+  if (date.size() != 2 || caixa.size() != 2 || vale.size() != 2) {
+    VALES_REPORT_ISSUE = L"filter-pair-labels:date=" + std::to_wstring(date.size()) +
+        L"/" + std::to_wstring(dateLabels) +
+        L":caixa=" + std::to_wstring(caixa.size()) + L"/" + std::to_wstring(caixaLabels) +
+        L":vale=" + std::to_wstring(vale.size()) + L"/" + std::to_wstring(valeLabels) +
+        L":edits=" + std::to_wstring(inputs.size());
     return false;
   }
-
-  int datePair = -1;
-  for (size_t i = 0; i < pairs.size(); ++i) {
-    const std::wstring a = Read031120Value(pairs[i][0]);
-    const std::wstring b = Read031120Value(pairs[i][1]);
-    if (IsValesDateValue(a) && IsValesDateValue(b)) {
-      if (datePair >= 0) {
-        VALES_REPORT_ISSUE = L"ambiguous-date-pair";
-        return false;
-      }
-      datePair = static_cast<int>(i);
-    }
-  }
-  if (datePair < 0) {
-    VALES_REPORT_ISSUE = L"date-pair-not-found";
-    return false;
-  }
-
-  std::vector<int> numericPairs;
-  for (size_t i = 0; i < pairs.size(); ++i) {
-    if (static_cast<int>(i) != datePair) numericPairs.push_back(static_cast<int>(i));
-  }
-  std::sort(numericPairs.begin(), numericPairs.end(), [&](int a, int b) {
-    return pairs[a][0].rect.top < pairs[b][0].rect.top;
-  });
-  const auto& date = pairs[datePair];
-  const auto& caixa = pairs[numericPairs[0]];
-  const auto& vale = pairs[numericPairs[1]];
 
   VALES_REPORT_ISSUE = L"date-from";
   if (!Fill031120Control(date[0], values[0])) return false;
@@ -221,7 +303,7 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
       Read031120Value(vale[1]) != values[5]) return false;
 
   const VisibleControl* visualize = nullptr;
-  for (const auto& c : Controls(hwnd)) {
+  for (const auto& c : Controls021101(hwnd)) {
     if (!Is021101VisualizeAction(c)) continue;
     if (!visualize || c.rect.top > visualize->rect.top) visualize = &c;
   }
