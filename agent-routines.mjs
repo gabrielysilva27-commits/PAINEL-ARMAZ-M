@@ -8,6 +8,7 @@ const routines=[
  ['Outlook · Segmentações','Lê os e-mails de segmentação para relacionar mapas, veículos e clientes no EFC.','Rotina diária/noturna, com abertura às 21h; encerra quando os dias solicitados estão completos.'],
  ['Curva ABC mensal · 03.05.19 + OCP','Usa vendas, separação, limites dos arquivos MAPAS e fatores 01.11 para publicar a Curva ABC das quatro áreas. O Layout reaproveita essa base.','Mensal, no primeiro dia com acesso disponível; usa os três meses anteriores. Não sobrescreve mês já importado.'],
  ['Fases locais · Entrada/Saída','Lê arquivos de fases disponíveis e reconcilia os eventos dos mapas com o PCD.','Verificação de arquivos durante o ciclo do agente; processa alterações, sem nova extração de relatório no Promax.'],
+ ['03.05.26 · Relatório de Vales','Consulta no Promax os vales gerados em D-1 com classificação Vale e faixas padrão de Caixa e Vale; entrega o arquivo bruto à Control Tower para conferência posterior.','Sob solicitação na Control Tower. A data é calculada automaticamente como ontem.'],
  ['Estado dos computadores','Informa presença, versão, sessão do Promax e disponibilidade dos PCs ADM/Puxada.','Aproximadamente a cada 30 segundos; não baixa relatórios.'],
  ['Atualização automática','Verifica novas versões, valida os arquivos e instala com possibilidade de recuperação em caso de falha.','Verificação aproximadamente a cada 2 minutos; não baixa relatórios.']
 ];
@@ -21,6 +22,7 @@ const modules=[
  'Carregamento / EFC',
  'Curva ABC · Layout do picking',
  'Eficiência de Descarga · Carregamento / EFC',
+ 'Control Tower · Desmembramento de Vales',
  'ADM · Estado do agente',
  'ADM · Atualização do agente'
 ];
