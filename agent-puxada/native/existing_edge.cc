@@ -2968,6 +2968,7 @@ static bool FillOCP(HWND hwnd,const std::wstring* values) {
 }
 
 #include "abc_sales.inc"
+#include "vales_report.inc"
 
 static bool Select031120Mapa(const VisibleControl& control) {
   if (!ClickControl(control) || !Key(VK_HOME) || !Key(VK_HOME,true) ||
@@ -3326,6 +3327,10 @@ static napi_value Act(napi_env env, napi_callback_info info) {
     for (int i = 0; i < 6; ++i) valid = ReadString(env, argv[1], names[i], &values[i], 12) && valid;
   }
   if(valid && stage==L"filters030519")valid=ReadString(env,argv[1],"dateFrom",&values[0])&&ReadString(env,argv[1],"dateTo",&values[1]);
+  if (valid && stage == L"filters030526") {
+    const char* names[] = {"dateFrom","dateTo","caixaFrom","caixaTo","valeFrom","valeTo"};
+    for (int i = 0; i < 6; ++i) valid = ReadString(env, argv[1], names[i], &values[i], 20) && valid;
+  }
   std::wstring result = L"invalid-parameters";
   if (valid) {
     std::thread worker([&]() {
@@ -3334,7 +3339,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       SetProcessDPIAware();
       const bool countStage = stage==L"filters021101" || stage==L"csv021101" ||
           stage==L"pdf021101" || stage==L"close021101";
-      const bool ocpStage=stage==L"shortcut021101"||stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||countStage;
+      const bool ocpStage=stage==L"shortcut021101"||stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||stage==L"shortcut030526"||stage==L"filters030526"||stage==L"csv030526"||stage==L"pdf030526"||countStage;
       if(ocpStage){MSG message={};PeekMessageW(&message,nullptr,0,0,PM_NOREMOVE);}
       if (stage == L"save") {
         result = SaveDialog(savePath);
@@ -3342,7 +3347,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
         return;
       }
       const bool shortcutStage = stage == L"shortcut" || stage == L"shortcut031120" ||
-          stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut021101";
+          stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut021101" || stage == L"shortcut030526";
       TargetWindow target = { nullptr, shortcutStage, -1 };
       if (countStage) {
         // The active Promax tab can retain a generic Edge/PromaxWeb title in
@@ -3355,6 +3360,8 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             stage==L"filters021101" ? false : true);
       } else if(stage==L"filters030519"||stage==L"csv030519"||stage==L"generate030519"||stage==L"close030519"){
         HWND report=nullptr;EnumWindows(FindABCSalesWindow,reinterpret_cast<LPARAM>(&report));target.hwnd=report;
+      } else if (stage == L"filters030526" || stage == L"csv030526" || stage == L"pdf030526") {
+        HWND report=nullptr; EnumWindows(FindValesWindow,reinterpret_cast<LPARAM>(&report)); target.hwnd=report;
       } else if (stage == L"filters03023601" || stage == L"csv03023601" || stage==L"close03023601") {
         HWND report=nullptr; EnumWindows(FindOCPWindow,reinterpret_cast<LPARAM>(&report)); target.hwnd=report;
       } else if (stage == L"filters031120" || stage == L"csv031120") {
@@ -3394,6 +3401,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           result = L"shortcut-controls-not-found";
           const std::wstring reportCode = stage == L"shortcut030519" ? L"03.05.19" :
               stage == L"shortcut03023601" ? L"03.02.36.01" :
+              stage == L"shortcut030526" ? L"03.05.26" :
               stage == L"shortcut031120" ? L"03.11.20" :
               stage == L"shortcut021101" ? L"02.11.01" : L"02.05.01";
           // FindTarget already scores the live operator-facing Promax frame.
@@ -3407,7 +3415,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             if (!FocusWindow(candidate)) continue;
             // The Promax home shortcut can appear asynchronously after the IE-mode tab activates.
             // Retry discovery for the 02.05.01 route only; other reports keep their existing timing.
-            const int shortcutControlAttempts = (stage == L"shortcut" || stage == L"shortcut021101" || stage == L"shortcut03023601" || stage == L"shortcut030519") ? 12 : 1;
+            const int shortcutControlAttempts = (stage == L"shortcut" || stage == L"shortcut021101" || stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut030526") ? 12 : 1;
             bool shortcutOpened = false;
             for (int attempt = 0; attempt < shortcutControlAttempts; ++attempt) {
               const ShortcutControls controls = FindShortcutControls(candidate);
@@ -3436,6 +3444,9 @@ static napi_value Act(napi_env env, napi_callback_info info) {
               } else if (stage == L"shortcut03023601") {
                 HWND report=nullptr; EnumWindows(FindOCPWindow,reinterpret_cast<LPARAM>(&report));
                 if(report){result=L"ok";break;}
+              } else if (stage == L"shortcut030526") {
+                HWND report=nullptr; EnumWindows(FindValesWindow,reinterpret_cast<LPARAM>(&report));
+                if (report) { result=L"ok"; break; }
               } else if (stage == L"shortcut031120") {
                 HWND report031120 = nullptr;
                 EnumWindows(Find031120Window, reinterpret_cast<LPARAM>(&report031120));
@@ -3507,6 +3518,12 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           result=GenerateABCSales(target.hwnd)?L"ok":L"030519-generate-button-not-found";
         } else if(stage==L"filters030519"){
           result=FillABCSales(target.hwnd,values)?L"ok":L"030519-filter-controls-not-found:"+ABC_SALES_ISSUE;
+        } else if(stage==L"filters030526"){
+          result=FillVales(target.hwnd,values)?L"ok":L"030526-filter-controls-not-found:"+VALES_REPORT_ISSUE;
+        } else if(stage==L"csv030526"){
+          result=ClickNamedButton(target.hwnd,L"csv",false,true)?L"ok":L"030526-csv-not-found";
+        } else if(stage==L"pdf030526"){
+          result=ClickNamedButton(target.hwnd,L"pdf",false,true)?L"ok":L"030526-pdf-not-found";
         } else if (stage == L"csv030519" || stage == L"csv" || stage == L"csv031120" || stage == L"csv03023601" || stage == L"csv021101") {
           result = ClickNamedButton(target.hwnd, L"csv", false, true) ? L"ok" : L"csv-not-found";
         } else if (stage == L"pdf021101") {
