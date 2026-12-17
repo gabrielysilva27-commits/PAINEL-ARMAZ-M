@@ -1,6 +1,7 @@
 "use strict";
 
 const DEFAULT_ENDPOINT = "https://fixiaftyvsrwdaxszina.supabase.co/functions/v1/control-tower-agent-api";
+const STORAGE_ORIGIN = "https://fixiaftyvsrwdaxszina.supabase.co";
 
 class ControlTowerApi {
   constructor(token, fetcher) {
@@ -15,9 +16,9 @@ class ControlTowerApi {
     }
   }
 
-  async call(action, payload) {
+  async call(action, payload, timeoutMs) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs || 15000);
     try {
       const response = await this.fetcher(this.endpoint, {
         method: "POST",
@@ -38,9 +39,36 @@ class ControlTowerApi {
     }
   }
 
-  ping(info) {
-    return this.call("agent_ping", info || {});
+  ping(info) { return this.call("agent_ping", info || {}); }
+  poll() { return this.call("agent_poll", {}); }
+  heartbeat(payload) { return this.call("agent_heartbeat", payload); }
+  prepareUpload(payload) { return this.call("agent_upload_prepare", payload); }
+  complete(payload) { return this.call("agent_complete", payload, 30000); }
+  fail(payload) { return this.call("agent_fail", payload); }
+  defer(payload) { return this.call("agent_defer", payload); }
+
+  async uploadSigned(upload, bytes) {
+    const rawUrl = String(upload && upload.signed_url || "");
+    const url = new URL(rawUrl, STORAGE_ORIGIN);
+    if (url.protocol !== "https:" || url.origin !== STORAGE_ORIGIN ||
+        !url.pathname.startsWith("/storage/v1/object/upload/sign/")) {
+      throw new Error("URL assinada de armazenamento inválida.");
+    }
+    const response = await this.fetcher(url.toString(), {
+      method: "PUT",
+      headers: {
+        "Content-Type": String(upload.content_type || "application/octet-stream"),
+        "x-upsert": "false"
+      },
+      body: bytes,
+      signal: AbortSignal.timeout(60000)
+    });
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      throw new Error("Upload do relatório falhou (HTTP " + response.status + "). " + body.slice(0, 300));
+    }
+    return true;
   }
 }
 
-module.exports = { ControlTowerApi, DEFAULT_ENDPOINT };
+module.exports = { ControlTowerApi, DEFAULT_ENDPOINT, STORAGE_ORIGIN };
