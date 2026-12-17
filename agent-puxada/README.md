@@ -107,3 +107,10 @@ A rotina reconhece o formulário da conciliação tanto pelo título do relatór
 ## Disparo administrativo de execução única
 
 A administração pode solicitar uma única execução imediata da 02.11.01 no PC ADM. O comando é consumido pelo agente no heartbeat seguinte; ele ignora somente a espera de inatividade de 30 segundos e exige que a sessão Windows esteja desbloqueada. Um par CSV/PDF válido já existente para o dia não é sobrescrito. O resultado (salvo, já existente ou erro) permanece na telemetria até a próxima tentativa.
+
+
+## Ponte de presença com a CONTROL TOWER
+
+A partir da versão 3.2.263, o agente também envia um heartbeat independente para a CONTROL TOWER usando o mesmo token já cadastrado para o computador no Painel Armazém. Essa primeira integração apenas identifica o computador e informa versão, sessão do Promax e estado de calibração. Ela não altera nem consome a fila de Puxada.
+
+As tarefas de Desmembramento de Vales terão uma fila própria no backend da CONTROL TOWER. O código de coleta PCF, as regras de desmembramento e a impressão serão adicionados e homologados como uma rotina separada antes de habilitar qualquer execução automática.

@@ -105,6 +105,7 @@ jobs:
             "$base\app\agent.js",
             "$base\app\update-runner.js",
             "$base\app\lib\promax.js",
+            "$base\app\lib\control-tower.js",
             "$base\app\lib\existing_edge.node",
             "$base\app\lib\csv020501.js",
             "$base\app\lib\csv020502.js",
@@ -122,6 +123,8 @@ jobs:
           node --check agent-puxada/agent.js
           node agent-puxada/test/desktop-gate.test.js
           node --check agent-puxada/update-runner.js
+          node --check agent-puxada/lib/control-tower.js
+          node agent-puxada/test/control-tower.test.js
           node --check agent-puxada/lib/update.js
           node --check agent-puxada/lib/promax.js
           node --check agent-puxada/lib/csv020501.js
@@ -157,7 +160,7 @@ jobs:
             $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/agent-puxada-v${{ env.AGENT_VERSION }}/$asset"
             @{ target = $target; sha256 = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); url = $url }
           }
-          @{ version = '${{ env.AGENT_VERSION }}'; commit_sha = $env:GITHUB_SHA; min_updater_version = '2'; capabilities = @('020501_SYNC','INVENTORY_COUNTS_021101','PROMAX_NORMAL_EDGE_ONLY','PROMAX_DIRECT_CONTROL_PROBE','PROMAX_CALIBRATION_LOCK','PROMAX_CSV_AUTHENTICATED_CAPTURE','PROMAX_EXCEL_COM_CAPTURE','AUTO_UPDATE_V2','RELEASE_SHA256','UPDATE_ROLLBACK','FUTURE_JOBS_V1','OOR_020502_AUTO'); files = @($entries) } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 'AgentePuxada-release-manifest-v${{ env.AGENT_VERSION }}.json'
+          @{ version = '${{ env.AGENT_VERSION }}'; commit_sha = $env:GITHUB_SHA; min_updater_version = '2'; capabilities = @('CONTROL_TOWER_BRIDGE_V1','020501_SYNC','INVENTORY_COUNTS_021101','PROMAX_NORMAL_EDGE_ONLY','PROMAX_DIRECT_CONTROL_PROBE','PROMAX_CALIBRATION_LOCK','PROMAX_CSV_AUTHENTICATED_CAPTURE','PROMAX_EXCEL_COM_CAPTURE','AUTO_UPDATE_V2','RELEASE_SHA256','UPDATE_ROLLBACK','FUTURE_JOBS_V1','OOR_020502_AUTO'); files = @($entries) } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 'AgentePuxada-release-manifest-v${{ env.AGENT_VERSION }}.json'
 
       - name: Publish installable release
         if: github.ref == 'refs/heads/main'

@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 
 const { AgentApi } = require("./lib/api");
+const { ControlTowerApi } = require("./lib/control-tower");
 const { loadAgentToken } = require("./lib/secrets");
 const { parse020501 } = require("./lib/csv020501");
 const { parse031120 } = require("./lib/pull031120");
@@ -62,6 +63,7 @@ async function main() {
   if (process.argv.indexOf("--calibrate") >= 0) {
     const token = loadAgentToken(ROOT);
     const api = new AgentApi(config.apiUrl, token);
+  const controlTowerApi = new ControlTowerApi(token);
     try {
       log("Abrir Promax: usando o Microsoft Edge normal.");
       await promax.openCalibrationBrowser(config, ROOT);
@@ -69,7 +71,7 @@ async function main() {
       await api.updateState({
         agent_version: VERSION,
         updater_version: updater.UPDATER_VERSION,
-        capabilities: ["EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","OOR_020502_AUTO","INVENTORY_COUNTS_021101"],
+        capabilities: ["CONTROL_TOWER_BRIDGE_V1","EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","OOR_020502_AUTO","INVENTORY_COUNTS_021101"],
         update_status: "current",
         update_target_version: VERSION
       }).catch(function(){});
@@ -282,6 +284,7 @@ async function main() {
   await maybeSync031120(true);
   let stopping = false;
   let lastBackgroundPing = 0;
+  let lastControlTowerPresence = null;
   process.on("SIGINT", function () { stopping = true; });
   process.on("SIGTERM", function () { stopping = true; });
 
@@ -290,7 +293,20 @@ async function main() {
     try {
       if (Date.now()-lastBackgroundPing>=30000) {
         lastBackgroundPing=Date.now();
-        const pingResult = await api.ping(await info()).catch(e=>{log("Estado do agente: "+e.message,true);return null;});
+        const agentInfo = await info();
+        const pingResult = await api.ping(agentInfo).catch(e=>{log("Estado do agente: "+e.message,true);return null;});
+        const towerPing = await controlTowerApi.ping(agentInfo).catch(e=>({ok:false,error:e.message||String(e)}));
+        const towerState = towerPing && towerPing.ok
+          ? "online:" + String(towerPing.node && towerPing.node.slot_code || "unknown")
+          : "error:" + String(towerPing && towerPing.error || "Falha na conexão");
+        if (towerState !== lastControlTowerPresence) {
+          lastControlTowerPresence = towerState;
+          if (towerState.startsWith("online:")) {
+            log("Control Tower conectada: " + String(towerPing.node.display_name || towerPing.node.slot_code) + ".");
+          } else {
+            log("Control Tower indisponível: " + towerState.slice(6), true);
+          }
+        }
         if (pingResult && pingResult.node && pingResult.node.inventory_count_force_requested &&
             desktopGate.status(existingEdge, IDLE_REQUIRED_MS) === "ready") {
           log("02.11.01: comando remoto recebido; desktop desbloqueado e ocioso por 30 segundos.");
