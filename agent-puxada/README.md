@@ -81,38 +81,13 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.166
+Versão do agente: 3.2.269
 
 ## Atualização automática
 
 A partir da V3, o agente consulta o backend do Painel a cada inicialização e periodicamente. Quando existe uma versão nova, baixa somente os arquivos publicados para aquela versão, valida SHA-256, aplica em staging e executa um health check local antes de efetivar. Se o health check falhar, restaura automaticamente os arquivos anteriores e reinicia a versão conhecida como boa.
 
 A pasta `data` nunca é substituída pelo atualizador, preservando token, identidade ADM/PUXADA e estado local. O painel ADM mostra versão instalada, versão publicada e estado da atualização.
-
-
-## Conciliação diária de contagem — 02.11.01
-
-A primeira rotina de contagem está configurada para o depósito 6 (Devolução): armazém 1, depósito inicial/final 6, área inicial/final 1 e contagem 6. O agente exporta CSV e PDF uma vez por dia, com o nome `DD.MM - CONTAGEM DEVOLUÇÃO`. O CSV conserva a extensão real de exportação do Promax (`.csv.inf`).
-
-O destino padrão é `Y:\{ano}\ARMAZÉM\3.0 - Acuracidade do Inventário\Acuracidade de Movimentação do Material do Armazém\CONTAGEM de Estoque`. O agente cria automaticamente a pasta do mês no padrão `MM. Nome do mês`, a pasta `06 - Depósito DEVOLUÇÃO` e as subpastas `CSV` e `PDF`. O compartilhamento UNC configurado é usado como alternativa quando a unidade Y: não estiver mapeada.
-
-
-## Diagnóstico da conciliação de contagem
-
-O heartbeat do agente publica a capacidade `INVENTORY_COUNTS_021101` e o estado mais recente da rotina em `INVENTORY_COUNT_STATUS_*`. Os estados distinguem espera por desbloqueio/inatividade, verificação, pasta já atualizada, arquivos salvos e erro. O estado é diagnóstico; não substitui a conferência dos arquivos reais na pasta compartilhada.
-
-
-A telemetria de conciliação inclui um código de erro resumido (`INVENTORY_COUNT_ERROR_*`) para o ADM distinguir falhas de caminho de rede, janela Promax, filtros e exportação, sem publicar caminhos locais completos.
-
-
-## Detecção da tela 02.11.01
-
-A rotina reconhece o formulário da conciliação tanto pelo título do relatório quanto pela estrutura acessível da tela (rótulos Armazém, Depósito, Área e Contagem/Visualizar). A janela do Promax em primeiro plano é priorizada antes das demais janelas abertas; a espera de carregamento do relatório foi ampliada para até 18 segundos.
-
-
-## Disparo administrativo de execução única
-
-A administração pode solicitar uma única execução imediata da 02.11.01 no PC ADM. O comando é consumido pelo agente no heartbeat seguinte; ele ignora somente a espera de inatividade de 30 segundos e exige que a sessão Windows esteja desbloqueada. Um par CSV/PDF válido já existente para o dia não é sobrescrito. O resultado (salvo, já existente ou erro) permanece na telemetria até a próxima tentativa.
 
 
 ## Ponte de presença com a CONTROL TOWER

@@ -3,7 +3,7 @@ static BOOL CALLBACK FindValesWindow(HWND hwnd, LPARAM raw) {
   if (!IsWindowVisible(hwnd) || ClassName(hwnd) != L"Chrome_WidgetWin_1") return TRUE;
   wchar_t title[512] = {};
   GetWindowTextW(hwnd, title, 512);
-  const std::wstring name = Normalize021101(title);
+  const std::wstring name = NormalizeReportLabel(title);
   if (name.find(L"relatoriodevales") == std::wstring::npos &&
       name.find(L"030526") == std::wstring::npos) return TRUE;
   HWND* chosen = reinterpret_cast<HWND*>(raw);
@@ -24,7 +24,7 @@ static bool IsValesDateValue(const std::wstring& value) {
 
 static bool SelectValesClassification(const VisibleControl& control) {
   VALES_REPORT_ISSUE = L"classification-read";
-  const std::wstring current = Normalize021101(Read031120Value(control));
+  const std::wstring current = NormalizeReportLabel(Read031120Value(control));
   if (current == L"vale" || current == L"vales") return true;
   VALES_REPORT_ISSUE = L"classification-select";
   if (!ClickControl(control)) return false;
@@ -33,7 +33,7 @@ static bool SelectValesClassification(const VisibleControl& control) {
   if (!Key('V') || !Key('V', true)) return false;
   if (!Key(VK_RETURN) || !Key(VK_RETURN, true)) return false;
   Sleep(250);
-  const std::wstring selected = Normalize021101(Read031120Value(control));
+  const std::wstring selected = NormalizeReportLabel(Read031120Value(control));
   VALES_REPORT_ISSUE = L"classification-verify:" + selected;
   return selected == L"vale" || selected == L"vales";
 }
@@ -59,7 +59,7 @@ static std::vector<VisibleControl> ResolveValesPairByLabel(
   };
 
   for (const auto& label : controls) {
-    const std::wstring name = Normalize021101(label.name);
+    const std::wstring name = NormalizeReportLabel(label.name);
     if (name.find(key) == std::wstring::npos) continue;
     ++(*labelMatches);
     std::vector<Match> local;
@@ -75,7 +75,7 @@ static std::vector<VisibleControl> ResolveValesPairByLabel(
     // Other builds expose a static caption beside or immediately above the
     // two editable endpoints. Only text inputs from the report's right-hand
     // filter area are considered; the classification combo is never a range.
-    if (Is021101Label(label)) {
+    if (IsReportLabel(label)) {
       const int labelX = centerX(label);
       const int labelY = centerY(label);
       for (const auto& field : inputs) {
@@ -160,24 +160,24 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
 
   // Promax's IE-mode filter form can expose editable fields only through MSAA.
   // Use the combined UIA + legacy accessibility tree for this routine.
-  auto controls = Controls021101(hwnd);
+  auto controls = ControlsWithMsaa(hwnd);
   bool hasVisualize = false;
   const VisibleControl* back = nullptr;
   for (const auto& c : controls) {
-    if (Is021101VisualizeAction(c)) hasVisualize = true;
-    if (Is021101Button(c) && Normalize021101(c.name) == L"voltar") back = &c;
+    if (IsVisualizeAction(c)) hasVisualize = true;
+    if (IsReportButton(c) && NormalizeReportLabel(c.name) == L"voltar") back = &c;
   }
   if (!hasVisualize && back) {
     VALES_REPORT_ISSUE = L"return-to-filter";
     if (!ClickControl(*back)) return false;
     Sleep(1200);
-    controls = Controls021101(hwnd);
+    controls = ControlsWithMsaa(hwnd);
   }
 
   std::vector<const VisibleControl*> combos;
   std::vector<const VisibleControl*> classificationLabels;
   for (const auto& c : controls) {
-    const std::wstring name = Normalize021101(c.name);
+    const std::wstring name = NormalizeReportLabel(c.name);
     if (c.type == UIA_ComboBoxControlTypeId ||
         c.legacyRole == ROLE_SYSTEM_COMBOBOX) {
       if (c.rect.left < window.left + width * 0.58 &&
@@ -211,7 +211,7 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
   // Re-scan after the selection: Promax may rebuild the form's accessibility
   // tree when the classification changes.
   Sleep(250);
-  controls = Controls021101(hwnd);
+  controls = ControlsWithMsaa(hwnd);
 
   std::vector<VisibleControl> inputs;
   for (const auto& c : controls) {
@@ -290,7 +290,7 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
   };
 
   for (const auto& c : controls) {
-    const std::wstring name = Normalize021101(c.name);
+    const std::wstring name = NormalizeReportLabel(c.name);
     if (name.find(L"quebrapagina") == std::wstring::npos) continue;
     if (c.type == UIA_CheckBoxControlTypeId ||
         c.legacyRole == ROLE_SYSTEM_CHECKBUTTON) {
@@ -348,8 +348,8 @@ static bool FillVales(HWND hwnd, const std::wstring* values) {
       Read031120Value(vale[1]) != values[5]) return false;
 
   const VisibleControl* visualize = nullptr;
-  for (const auto& c : Controls021101(hwnd)) {
-    if (!Is021101VisualizeAction(c)) continue;
+  for (const auto& c : ControlsWithMsaa(hwnd)) {
+    if (!IsVisualizeAction(c)) continue;
     if (!visualize || c.rect.top > visualize->rect.top) visualize = &c;
   }
   if (!visualize) {

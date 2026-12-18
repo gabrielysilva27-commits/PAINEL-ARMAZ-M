@@ -18,7 +18,7 @@ static thread_local std::wstring TEAM_ROSTER_ISSUE;
 
 static bool SelectTeamRosterGeneral(const VisibleControl& control) {
   TEAM_ROSTER_ISSUE = L"classification-read";
-  if (Normalize021101(Read031120Value(control)) == L"geral") return true;
+  if (NormalizeReportLabel(Read031120Value(control)) == L"geral") return true;
 
   TEAM_ROSTER_ISSUE = L"classification-select";
   if (!ClickControl(control) ||
@@ -26,8 +26,8 @@ static bool SelectTeamRosterGeneral(const VisibleControl& control) {
       !Key('G') || !Key('G',true) ||
       !Key(VK_RETURN) || !Key(VK_RETURN,true)) return false;
   Sleep(180);
-  TEAM_ROSTER_ISSUE = L"classification-verify:" + Normalize021101(Read031120Value(control));
-  return Normalize021101(Read031120Value(control)) == L"geral";
+  TEAM_ROSTER_ISSUE = L"classification-verify:" + NormalizeReportLabel(Read031120Value(control));
+  return NormalizeReportLabel(Read031120Value(control)) == L"geral";
 }
 
 static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
@@ -40,18 +40,18 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
     return false;
   }
 
-  auto controls = Controls021101(hwnd);
+  auto controls = ControlsWithMsaa(hwnd);
   bool hasVisualize = false;
   const VisibleControl* back = nullptr;
   for (const auto& c : controls) {
-    if (Is021101VisualizeAction(c)) hasVisualize = true;
-    if (Is021101Button(c) && Normalize021101(c.name) == L"voltar") back = &c;
+    if (IsVisualizeAction(c)) hasVisualize = true;
+    if (IsReportButton(c) && NormalizeReportLabel(c.name) == L"voltar") back = &c;
   }
   if (!hasVisualize && back) {
     TEAM_ROSTER_ISSUE = L"return-to-filter";
     if (!ClickControl(*back)) return false;
     Sleep(1000);
-    controls = Controls021101(hwnd);
+    controls = ControlsWithMsaa(hwnd);
   }
 
   std::vector<const VisibleControl*> combos;
@@ -68,7 +68,7 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
         });
         if (!duplicate) combos.push_back(&c);
       }
-    } else if (Normalize021101(c.name).find(L"classificacao") != std::wstring::npos) {
+    } else if (NormalizeReportLabel(c.name).find(L"classificacao") != std::wstring::npos) {
       classificationLabels.push_back(&c);
     }
   }
@@ -98,9 +98,9 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
   if (!SelectTeamRosterGeneral(classificationControl)) return false;
 
   Sleep(180);
-  controls = Controls021101(hwnd);
+  controls = ControlsWithMsaa(hwnd);
   size_t dateLabels = 0;
-  const auto dates = FieldsFor021101Key(controls,L"data",2,&dateLabels);
+  const auto dates = FieldsForReportKey(controls,L"data",2,&dateLabels);
   if (dates.size()!=2) {
     TEAM_ROSTER_ISSUE = L"date-pair:" + std::to_wstring(dates.size()) +
         L":labels:" + std::to_wstring(dateLabels);
@@ -113,14 +113,14 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
   if (!Fill031120Control(dates[1],values[1])) return false;
 
   TEAM_ROSTER_ISSUE = L"verify-values";
-  if (Normalize021101(Read031120Value(classificationControl))!=L"geral" ||
+  if (NormalizeReportLabel(Read031120Value(classificationControl))!=L"geral" ||
       Read031120Value(dates[0])!=values[0] ||
       Read031120Value(dates[1])!=values[1]) return false;
 
-  const auto finalControls = Controls021101(hwnd);
+  const auto finalControls = ControlsWithMsaa(hwnd);
   const VisibleControl* visualize = nullptr;
   for (const auto& c : finalControls) {
-    if (!Is021101VisualizeAction(c)) continue;
+    if (!IsVisualizeAction(c)) continue;
     if (!visualize || c.rect.top > visualize->rect.top) visualize=&c;
   }
   if (!visualize) {

@@ -17,8 +17,7 @@
 // Read-only discovery of IE-mode document surfaces. No URL, page content,
 // cookie, credential, or window title is returned to JavaScript.
 struct Surface { bool promax; bool accessible; bool edgeWindow; };
-struct Scan { std::vector<Surface> surfaces; std::vector<std::wstring> layout; std::vector<std::wstring> windows; bool edgeWindow; int reportWindows; int homeWindows; int shortcutControls; int uiaElements; int csvControls; int visualizeControls; int count021101Windows; int countActivePromaxWindows; int countAreaLabels; int countSectorLabels; int countLocalLabels; int countZoneLabels; int countStreetLabels; int countAisleLabels; int countRackLabels; int countAddressLabels; int countWarehouseLabels; int countDepositLabels; int countCountLabels; };
-static bool LooksLike021101Form(HWND hwnd);
+struct Scan { std::vector<Surface> surfaces; std::vector<std::wstring> layout; std::vector<std::wstring> windows; bool edgeWindow; int reportWindows; int homeWindows; int shortcutControls; int uiaElements; int csvControls; int visualizeControls; int countActivePromaxWindows; };
 
 static std::wstring NormalizeProbeLabel(const std::wstring& value) {
   std::wstring out;
@@ -37,27 +36,20 @@ static std::wstring NormalizeProbeLabel(const std::wstring& value) {
   }
   return out;
 }
-static bool IsProbeStaticLabelType(CONTROLTYPEID type) {
-  return type != UIA_EditControlTypeId && type != UIA_ComboBoxControlTypeId &&
-      type != UIA_ButtonControlTypeId && type != UIA_CheckBoxControlTypeId &&
-      type != UIA_RadioButtonControlTypeId;
-}
-
 static std::wstring ClassName(HWND hwnd);
 static void ProbeAccessibility(HWND hwnd, Scan* scan, const std::wstring& windowIndex,
-    bool count021101, bool renderRoot);
-struct ProbeRenderContext { Scan* scan; std::wstring windowIndex; bool count021101; };
+    bool renderRoot);
+struct ProbeRenderContext { Scan* scan; std::wstring windowIndex; };
 static BOOL CALLBACK ProbeChromiumRenderChild(HWND child, LPARAM raw) {
   if (ClassName(child) != L"Chrome_RenderWidgetHostHWND") return TRUE;
   ProbeRenderContext* context = reinterpret_cast<ProbeRenderContext*>(raw);
   // Chromium keeps the web page's accessibility tree under its render-host
   // child, not always under the top-level Edge window. Inspect that root too.
-  ProbeAccessibility(child, context->scan, context->windowIndex,
-      context->count021101, true);
+  ProbeAccessibility(child, context->scan, context->windowIndex, true);
   return TRUE;
 }
 static void ProbeAccessibility(HWND hwnd, Scan* scan, const std::wstring& windowIndex,
-    bool count021101 = false, bool renderRoot = false) {
+    bool renderRoot = false) {
   RECT windowRect = {};
   GetWindowRect(hwnd, &windowRect);
   IUIAutomation* automation = nullptr;
@@ -94,21 +86,6 @@ static void ProbeAccessibility(HWND hwnd, Scan* scan, const std::wstring& window
             rect.left >= windowRect.left && rect.right <= windowRect.right &&
             rect.top >= windowRect.top && rect.bottom <= windowRect.bottom &&
             rect.right > rect.left + 2 && rect.bottom > rect.top + 2) {
-          if (count021101 && IsProbeStaticLabelType(type) &&
-              !name.empty() && rect.right-rect.left <= 700 && rect.bottom-rect.top <= 90) {
-            const std::wstring label=NormalizeProbeLabel(name);
-            if (label.find(L"area") != std::wstring::npos) ++scan->countAreaLabels;
-            if (label.find(L"setor") != std::wstring::npos) ++scan->countSectorLabels;
-            if (label.find(L"local") != std::wstring::npos) ++scan->countLocalLabels;
-            if (label.find(L"zona") != std::wstring::npos || label.find(L"regiao") != std::wstring::npos) ++scan->countZoneLabels;
-            if (label.find(L"rua") != std::wstring::npos) ++scan->countStreetLabels;
-            if (label.find(L"corredor") != std::wstring::npos) ++scan->countAisleLabels;
-            if (label.find(L"prateleira") != std::wstring::npos || label.find(L"estante") != std::wstring::npos) ++scan->countRackLabels;
-            if (label.find(L"endereco") != std::wstring::npos || label.find(L"posicao") != std::wstring::npos) ++scan->countAddressLabels;
-            if (label.find(L"armazem") != std::wstring::npos) ++scan->countWarehouseLabels;
-            if (label.find(L"deposito") != std::wstring::npos) ++scan->countDepositLabels;
-            if (label.find(L"contagem") != std::wstring::npos) ++scan->countCountLabels;
-          }
           if ((type == UIA_EditControlTypeId || type == UIA_ComboBoxControlTypeId ||
                type == UIA_CheckBoxControlTypeId || type == UIA_ButtonControlTypeId) &&
               scan->layout.size() < 90) {
@@ -132,7 +109,7 @@ static void ProbeAccessibility(HWND hwnd, Scan* scan, const std::wstring& window
   if (root) root->Release();
   automation->Release();
   if (!renderRoot) {
-    ProbeRenderContext context = {scan, windowIndex, count021101};
+    ProbeRenderContext context = {scan, windowIndex};
     EnumChildWindows(hwnd, ProbeChromiumRenderChild, reinterpret_cast<LPARAM>(&context));
   }
 }
@@ -192,8 +169,7 @@ static BOOL CALLBACK FindPromaxDocumentChild(HWND child, LPARAM raw) {
 static bool HasForeground(HWND hwnd);
 
 static bool HasPromaxDocumentSurface(HWND hwnd) {
-  // Only the foreground Promax window can host the operator's visible
-  // shortcut. Ignore hidden/background Promax windows during 02.11.01 lookup.
+  // Only the foreground Promax window can host the operator's visible shortcut.
   if (!HasForeground(hwnd)) return false;
   PromaxSurfaceState state;
   EnumChildWindows(hwnd, FindPromaxDocumentChild, reinterpret_cast<LPARAM>(&state));
@@ -295,52 +271,6 @@ static bool Has031120PromaxDocument(HWND hwnd) {
   return ReadPromaxReportDocument(hwnd).report031120;
 }
 
-
-// Read the live document locally to distinguish the report from Edge's
-// generic browser frame. Page URL, title and entered data are never telemetry.
-static bool Is021101PromaxDocument(HWND child) {
-  if (ClassName(child) != L"Internet Explorer_Server") return false;
-  IHTMLDocument2* document = GetHtmlDocumentFromWindow(child);
-  if (!document) return false;
-
-  bool matched = false;
-  if (IsPromax(document)) {
-    BSTR rawTitle = nullptr;
-    BSTR rawUrl = nullptr;
-    std::wstring title, url;
-    if (SUCCEEDED(document->get_title(&rawTitle)) && rawTitle)
-      title.assign(rawTitle, SysStringLen(rawTitle));
-    if (SUCCEEDED(document->get_URL(&rawUrl)) && rawUrl)
-      url.assign(rawUrl, SysStringLen(rawUrl));
-    if (rawTitle) SysFreeString(rawTitle);
-    if (rawUrl) SysFreeString(rawUrl);
-    std::transform(title.begin(), title.end(), title.begin(), towlower);
-    std::transform(url.begin(), url.end(), url.begin(), towlower);
-    const bool countTitle =
-        title.find(L"conciliacao da contagem") != std::wstring::npos ||
-        title.find(L"conciliação da contagem") != std::wstring::npos;
-    const bool countEndpoint =
-        url.find(L"/pp00100.exe") != std::wstring::npos &&
-        url.find(L"ppopcao=7") != std::wstring::npos;
-    matched = countTitle || countEndpoint;
-  }
-  document->Release();
-  return matched;
-}
-
-struct Find021101DocumentState { bool found = false; };
-static BOOL CALLBACK Find021101DocumentChild(HWND child, LPARAM raw) {
-  if (Is021101PromaxDocument(child)) {
-    reinterpret_cast<Find021101DocumentState*>(raw)->found = true;
-    return FALSE;
-  }
-  return TRUE;
-}
-static bool Has021101PromaxDocument(HWND hwnd) {
-  Find021101DocumentState state;
-  EnumChildWindows(hwnd, Find021101DocumentChild, reinterpret_cast<LPARAM>(&state));
-  return state.found;
-}
 
 static void InspectEdgeWindow(HWND hwnd, bool* automated, int* tabItems, bool* hasPromaxTab) {
   *automated = false;
@@ -451,14 +381,7 @@ static BOOL CALLBACK VisitWindow(HWND hwnd, LPARAM state) {
   std::transform(title.begin(), title.end(), title.begin(), towlower);
   const bool stockReport = title.find(L"movimenta") != std::wstring::npos &&
       title.find(L"estoque") != std::wstring::npos;
-  const bool countReport = title.find(L"02.11.01") != std::wstring::npos ||
-      title.find(L"conciliacao da contagem") != std::wstring::npos ||
-      title.find(L"conciliação da contagem") != std::wstring::npos ||
-      Has021101PromaxDocument(hwnd) || LooksLike021101Form(hwnd);
-  if (countReport) {
-    ++scan->count021101Windows;
-    ProbeAccessibility(hwnd, scan, L"Q" + std::to_wstring(scan->count021101Windows), true);
-  } else if (stockReport) {
+  if (stockReport) {
     ++scan->reportWindows;
     ProbeAccessibility(hwnd, scan, std::to_wstring(scan->reportWindows));
   }
@@ -484,22 +407,21 @@ static BOOL CALLBACK VisitWindow(HWND hwnd, LPARAM state) {
   RECT bounds = {};
   if (IsWindowVisible(hwnd) && GetWindowRect(hwnd, &bounds) &&
       bounds.right-bounds.left > 500 && scan->windows.size() < 20) {
-    const std::wstring kind = countReport ? L"COUNT" :
-        title.find(L"ocp carregamento") != std::wstring::npos ? L"OCP" :
+    const std::wstring kind = title.find(L"ocp carregamento") != std::wstring::npos ? L"OCP" :
         stockReport ? L"STOCK" : promaxWindow ? L"HOME" : L"OTHER";
     HWND owner = GetAncestor(hwnd, GA_ROOTOWNER);
     scan->windows.push_back(kind + L":enabled=" + std::to_wstring(IsWindowEnabled(hwnd) ? 1 : 0) +
         L":foreground=" + std::to_wstring(GetAncestor(GetForegroundWindow(), GA_ROOT) == hwnd ? 1 : 0) +
         L":owner_enabled=" + std::to_wstring(IsWindowEnabled(owner) ? 1 : 0));
   }
-  if (promaxWindow && !automated && !stockReport && !countReport) {
+  if (promaxWindow && !automated && !stockReport) {
     ++scan->homeWindows;
     // The IE-mode document is the authoritative signal when Edge's tab title
     // is generic or its accessibility tree omits the tab item.
     if (titleLooksPromax || hasPromaxDocument) {
       const bool foregroundPromax = GetAncestor(GetForegroundWindow(), GA_ROOT) == hwnd;
       if (foregroundPromax) ++scan->countActivePromaxWindows;
-      ProbeAccessibility(hwnd, scan, L"H" + std::to_wstring(scan->homeWindows), foregroundPromax);
+      ProbeAccessibility(hwnd, scan, L"H" + std::to_wstring(scan->homeWindows));
     }
   }
   return TRUE;
@@ -554,19 +476,7 @@ static napi_value Probe(napi_env env, napi_callback_info info) {
   SetInt(env, out, "uiaElements", scan.uiaElements);
   SetInt(env, out, "csvControls", scan.csvControls);
   SetInt(env, out, "visualizeControls", scan.visualizeControls);
-  SetInt(env, out, "count021101Windows", scan.count021101Windows);
   SetInt(env, out, "countActivePromaxWindows", scan.countActivePromaxWindows);
-  SetInt(env, out, "countAreaLabels", scan.countAreaLabels);
-  SetInt(env, out, "countSectorLabels", scan.countSectorLabels);
-  SetInt(env, out, "countLocalLabels", scan.countLocalLabels);
-  SetInt(env, out, "countZoneLabels", scan.countZoneLabels);
-  SetInt(env, out, "countStreetLabels", scan.countStreetLabels);
-  SetInt(env, out, "countAisleLabels", scan.countAisleLabels);
-  SetInt(env, out, "countRackLabels", scan.countRackLabels);
-  SetInt(env, out, "countAddressLabels", scan.countAddressLabels);
-  SetInt(env, out, "countWarehouseLabels", scan.countWarehouseLabels);
-  SetInt(env, out, "countDepositLabels", scan.countDepositLabels);
-  SetInt(env, out, "countCountLabels", scan.countCountLabels);
   SetLayout(env, out, scan);
   return out;
 }
@@ -672,90 +582,6 @@ static bool HasForeground(HWND hwnd) {
   if (popupClass != L"Chrome_WidgetWin_1" && popupClass != L"IEFrame") return false;
   return foreground == popup || GetAncestor(foreground, GA_ROOT) == popup ||
       IsChild(popup, foreground);
-}
-
-static bool LooksLike021101Form(HWND hwnd);
-struct Find021101WindowState {
-  HWND hwnd = nullptr;
-  int score = -1;
-  bool requireReport = false;
-  bool fastReportOnly = false;
-};
-static BOOL CALLBACK Find021101Window(HWND hwnd, LPARAM raw) {
-  // Minimized report windows are not valid automation targets.
-  if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return TRUE;
-  Find021101WindowState* state = reinterpret_cast<Find021101WindowState*>(raw);
-  const std::wstring windowClass = ClassName(hwnd);
-  const bool chromiumWindow = windowClass == L"Chrome_WidgetWin_1";
-  if (!chromiumWindow && windowClass != L"IEFrame") return TRUE;
-
-  wchar_t title[512] = {};
-  GetWindowTextW(hwnd, title, 512);
-  std::wstring name(title);
-  std::transform(name.begin(), name.end(), name.begin(), towlower);
-  const bool titleMatch =
-      name.find(L"conciliacao da contagem") != std::wstring::npos ||
-      name.find(L"conciliação da contagem") != std::wstring::npos ||
-      name.find(L"02.11.01") != std::wstring::npos;
-  const bool documentMatch = !titleMatch && Has021101PromaxDocument(hwnd);
-
-  // A title or URL identifies a candidate, not a usable filter form. Require
-  // live 02.11.01 controls before returning it; otherwise an old/results/
-  // partially-loaded tab can win the fast lookup and hide the real form.
-  const bool formMatch = LooksLike021101Form(hwnd);
-  if (state->requireReport && !formMatch) return TRUE;
-
-  if (state->fastReportOnly) {
-    if (!titleMatch && !documentMatch) return TRUE;
-    int score = formMatch ? 500 : 0;
-    if (HasForeground(hwnd)) score += 50;
-    if (IsWindowEnabled(hwnd)) score += 10;
-    if (score > state->score) {
-      state->hwnd = hwnd;
-      state->score = score;
-    }
-    return TRUE;
-  }
-
-  bool automated = false;
-  bool hasPromaxTab = false;
-  int tabItems = 0;
-  if (chromiumWindow)
-    InspectEdgeWindowCached(hwnd, &automated, &tabItems, &hasPromaxTab);
-  const bool genericPromaxTab = !state->requireReport && !formMatch && chromiumWindow &&
-      (name.find(L"promaxweb") != std::wstring::npos || hasPromaxTab);
-  const bool promaxDocument = !titleMatch && !documentMatch && !formMatch &&
-      !genericPromaxTab && HasPromaxDocumentSurface(hwnd);
-  const bool promaxSurfaceMatch = formMatch || genericPromaxTab || promaxDocument;
-  if (state->requireReport && !formMatch) return TRUE;
-  if (!titleMatch && !documentMatch && !promaxSurfaceMatch) return TRUE;
-  if (automated && !titleMatch && !documentMatch && !formMatch) return TRUE;
-
-  int score = formMatch ? 500 : titleMatch ? 300 : documentMatch ? 200 : genericPromaxTab ? 150 : 100;
-  if (HasForeground(hwnd)) score += 50;
-  if (IsWindowEnabled(hwnd)) score += 10;
-  if (score > state->score) {
-    state->hwnd = hwnd;
-    state->score = score;
-  }
-  return TRUE;
-}
-static HWND WaitFor021101Window(int attempts, bool requireReport = false) {
-  HWND previous = nullptr;
-  // First try the cheap exact title/document lookup. If it does not appear,
-  // fall back to a structural check of the live 02.11.01 form. This is only
-  // used during a requested report run, not on every heartbeat.
-  const int fastAttempts = requireReport ? std::min(attempts, 12) : 0;
-  for (int i = 0; i < attempts; ++i) {
-    Find021101WindowState state;
-    state.requireReport = requireReport;
-    state.fastReportOnly = requireReport && i < fastAttempts;
-    EnumWindows(Find021101Window, reinterpret_cast<LPARAM>(&state));
-    if (state.hwnd && state.hwnd == previous) return state.hwnd;
-    previous = state.hwnd;
-    if (i + 1 < attempts) Sleep(250);
-  }
-  return nullptr;
 }
 
 static bool FocusWindow(HWND hwnd) {
@@ -948,9 +774,8 @@ static void AppendMsaaControlsFromWindow(HWND child,const RECT& boundary,
 static BOOL CALLBACK AppendIeControls(HWND child, LPARAM raw) {
   if (ClassName(child) != L"Internet Explorer_Server") return TRUE;
   ControlsScanContext* context = reinterpret_cast<ControlsScanContext*>(raw);
-  // Keep the shared control list UIA-only. The legacy MSAA tree contains
-  // overlapping/approximate rectangles and can duplicate edit rows used by
-  // 02.05.01, OCP and 03.11.20. 02.11.01 opts into MSAA separately below.
+  // Keep the shared control list UIA-only. Legacy MSAA discovery is
+  // opt-in for Promax shortcut discovery so it cannot duplicate report fields.
   AppendControlsFromRoot(child, context->boundary, context->found);
   return TRUE;
 }
@@ -1054,7 +879,7 @@ static std::vector<VisibleControl> Controls(HWND hwnd) {
   return found;
 }
 
-static BOOL CALLBACK Append021101MsaaControls(HWND child, LPARAM raw) {
+static BOOL CALLBACK AppendMsaaControls(HWND child, LPARAM raw) {
   const std::wstring cls = ClassName(child);
   if (cls != L"Internet Explorer_Server" && cls != L"Chrome_RenderWidgetHostHWND")
     return TRUE;
@@ -1063,14 +888,14 @@ static BOOL CALLBACK Append021101MsaaControls(HWND child, LPARAM raw) {
   return TRUE;
 }
 
-// The legacy MSAA tree is still available to 02.11.01, the only form whose
-// older IE-mode build needs those controls. It must not pollute other reports.
-static std::vector<VisibleControl> Controls021101(HWND hwnd) {
+// Keep legacy MSAA discovery isolated to Promax shortcut discovery;
+// it must not pollute the controls used to fill report forms.
+static std::vector<VisibleControl> ControlsWithMsaa(HWND hwnd) {
   std::vector<VisibleControl> found = Controls(hwnd);
   RECT boundary = {};
   if (!GetWindowRect(hwnd, &boundary)) return found;
   ControlsScanContext context = {boundary, &found};
-  EnumChildWindows(hwnd, Append021101MsaaControls, reinterpret_cast<LPARAM>(&context));
+  EnumChildWindows(hwnd, AppendMsaaControls, reinterpret_cast<LPARAM>(&context));
   return found;
 }
 static bool ClickNamedButton(HWND hwnd, const std::wstring& expected,
@@ -1102,7 +927,13 @@ static bool Contains(const std::wstring& text, const wchar_t* fragment) {
 }
 
 // Forward declaration: report-form detection is used by the earlier shortcut flow.
-static bool Is021101VisualizeAction(const VisibleControl& c);
+static bool IsVisualizeAction(const VisibleControl& c) {
+  if (NormalizeProbeLabel(c.name).find(L"visualizar") == std::wstring::npos) return false;
+  return c.type == UIA_ButtonControlTypeId ||
+      c.legacyRole == ROLE_SYSTEM_PUSHBUTTON ||
+      c.type == UIA_HyperlinkControlTypeId ||
+      c.legacyRole == ROLE_SYSTEM_LINK;
+}
 struct ShortcutControls {
   RECT field = {}, ok = {};
   bool found = false;
@@ -1204,7 +1035,7 @@ static ShortcutControls FindShortcutControls(HWND hwnd) {
   IUIAutomation* pointAutomation = nullptr;
   CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
       IID_IUIAutomation, reinterpret_cast<void**>(&pointAutomation));
-  for (const auto& control : Controls021101(hwnd)) {
+  for (const auto& control : ControlsWithMsaa(hwnd)) {
     const RECT& r = control.rect;
     if (r.right <= r.left || r.bottom <= r.top ||
         r.left <= window.left + width * 3 / 4 ||
@@ -1532,7 +1363,7 @@ static bool FillReport(HWND hwnd, const std::wstring* values) {
   for (const auto& c : controls) {
     if (c.type == UIA_EditControlTypeId) edits.push_back(c);
     if (c.type == UIA_ComboBoxControlTypeId) combos.push_back(c);
-    if (Is021101VisualizeAction(c)) visualizes.push_back(c);
+    if (IsVisualizeAction(c)) visualizes.push_back(c);
     if (Contains(c.name, L"entrega")) {
       if (c.type == UIA_CheckBoxControlTypeId || c.type == UIA_RadioButtonControlTypeId ||
           c.type == UIA_ButtonControlTypeId)
@@ -1941,7 +1772,7 @@ static bool ReadOCPOptionState(HWND hwnd, const VisibleControl& control, bool* s
   return readable;
 }
 
-static std::wstring Normalize021101(const std::wstring& value) {
+static std::wstring NormalizeReportLabel(const std::wstring& value) {
   std::wstring out;
   for (wchar_t raw : value) {
     wchar_t c = towlower(raw);
@@ -1958,29 +1789,29 @@ static std::wstring Normalize021101(const std::wstring& value) {
   }
   return out;
 }
-static bool Is021101Input(const VisibleControl& c) {
+static bool IsReportInput(const VisibleControl& c) {
   // Promax IE-mode inputs are inconsistently exposed by UI Automation:
   // some are Edit controls, while others are Custom/Document elements with
   // MSAA ROLE_SYSTEM_TEXT. Treat both representations as editable fields.
   return c.type == UIA_EditControlTypeId || c.type == UIA_ComboBoxControlTypeId ||
       c.legacyRole == ROLE_SYSTEM_TEXT || c.legacyRole == ROLE_SYSTEM_COMBOBOX;
 }
-static bool Is021101Button(const VisibleControl& c) {
+static bool IsReportButton(const VisibleControl& c) {
   return c.type == UIA_ButtonControlTypeId || c.legacyRole == ROLE_SYSTEM_PUSHBUTTON;
 }
-static bool Is021101VisualizeAction(const VisibleControl& c) {
-  if (Normalize021101(c.name).find(L"visualizar") == std::wstring::npos) return false;
-  return Is021101Button(c) || c.type == UIA_HyperlinkControlTypeId ||
+static bool IsVisualizeAction(const VisibleControl& c) {
+  if (NormalizeReportLabel(c.name).find(L"visualizar") == std::wstring::npos) return false;
+  return IsReportButton(c) || c.type == UIA_HyperlinkControlTypeId ||
       c.legacyRole == ROLE_SYSTEM_LINK;
 }
-static bool Is021101Label(const VisibleControl& c) {
-  if (Is021101Input(c) || Is021101Button(c) ||
+static bool IsReportLabel(const VisibleControl& c) {
+  if (IsReportInput(c) || IsReportButton(c) ||
       c.type == UIA_HyperlinkControlTypeId || c.legacyRole == ROLE_SYSTEM_LINK ||
       c.type == UIA_CheckBoxControlTypeId || c.type == UIA_RadioButtonControlTypeId ||
       c.name.empty()) return false;
   return c.rect.right-c.rect.left <= 700 && c.rect.bottom-c.rect.top <= 90;
 }
-static std::vector<VisibleControl> FieldsFor021101Key(
+static std::vector<VisibleControl> FieldsForReportKey(
     const std::vector<VisibleControl>& controls, const wchar_t* key,
     size_t needed, size_t* labelMatches) {
   struct Match { int score; VisibleControl field; };
@@ -1988,18 +1819,18 @@ static std::vector<VisibleControl> FieldsFor021101Key(
   int bestGroupScore = 100000000;
   *labelMatches = 0;
   for (const auto& label : controls) {
-    const std::wstring name = Normalize021101(label.name);
+    const std::wstring name = NormalizeReportLabel(label.name);
     if (name.find(key) == std::wstring::npos) continue;
     ++(*labelMatches);
     std::vector<Match> local;
     // Some Promax builds expose the field's accessible name directly on the
     // editable control instead of publishing a separate text label.
-    if (Is021101Input(label)) local.push_back({-1000, label});
-    if (Is021101Label(label)) {
+    if (IsReportInput(label)) local.push_back({-1000, label});
+    if (IsReportLabel(label)) {
       const int labelX = (label.rect.left + label.rect.right) / 2;
       const int labelY = (label.rect.top + label.rect.bottom) / 2;
       for (const auto& field : controls) {
-        if (!Is021101Input(field)) continue;
+        if (!IsReportInput(field)) continue;
         const int fieldX = (field.rect.left + field.rect.right) / 2;
         const int fieldY = (field.rect.top + field.rect.bottom) / 2;
         const int horizontalGap = field.rect.left - label.rect.right;
@@ -2084,749 +1915,6 @@ struct AreaGeometryDebug {
 // association. The two fields must occupy the same two horizontal columns as
 // the already-resolved Deposit Initial/Final pair, on the immediately lower
 // input row. No arbitrary third/fourth edit is accepted.
-static std::vector<VisibleControl> FieldsFor021101AreaByGeometry(
-    const std::vector<VisibleControl>& controls,
-    const std::vector<VisibleControl>& deposit,
-    const RECT& window,
-    AreaGeometryDebug* debug = nullptr) {
-  if (debug) *debug = {};
-  if (deposit.size() != 2) return {};
-  auto centerX = [](const VisibleControl& c) {
-    return (c.rect.left + c.rect.right) / 2;
-  };
-  auto centerY = [](const VisibleControl& c) {
-    return (c.rect.top + c.rect.bottom) / 2;
-  };
-  auto sameRect = [](const VisibleControl& a, const VisibleControl& b) {
-    return a.rect.left == b.rect.left && a.rect.top == b.rect.top &&
-        a.rect.right == b.rect.right && a.rect.bottom == b.rect.bottom;
-  };
-
-  const int depositY = (centerY(deposit[0]) + centerY(deposit[1])) / 2;
-  // Promax's IE-mode accessibility tree can offset one endpoint by more than
-  // 100 px after browser zoom/scaling. We still require the same two columns,
-  // a single row below Deposit, and a unique nearest control per column.
-  const int columnTolerance = 180;
-  struct Row {
-    int centerY = 0;
-    std::vector<VisibleControl> fields;
-  };
-  std::vector<Row> rows;
-
-  for (const auto& c : controls) {
-    if (!Is021101Input(c)) continue;
-    if (sameRect(c, deposit[0]) || sameRect(c, deposit[1])) continue;
-    if (c.rect.left < window.left || c.rect.right > window.right ||
-        c.rect.top < window.top || c.rect.bottom > window.bottom) continue;
-    const int y = centerY(c);
-    if (y <= depositY + 5 || y > depositY + 260) continue;
-    if (c.rect.right-c.rect.left < 16 || c.rect.bottom-c.rect.top < 10) continue;
-    if (debug) ++debug->inputCandidates;
-
-    auto row = std::find_if(rows.begin(), rows.end(),
-        [&](const Row& prior) { return std::abs(prior.centerY-y) <= 26; });
-    if (row == rows.end()) {
-      rows.push_back({y, {c}});
-    } else {
-      if (!std::any_of(row->fields.begin(),row->fields.end(),
-          [&](const VisibleControl& prior) { return sameRect(prior,c); }))
-        row->fields.push_back(c);
-      row->centerY = (row->centerY + y) / 2;
-    }
-  }
-
-  if (debug) debug->rows = rows.size();
-  struct PairCandidate {
-    int score = 0;
-    int rowY = 0;
-    std::vector<VisibleControl> pair;
-  };
-  std::vector<PairCandidate> pairs;
-  const int leftWidth = static_cast<int>(deposit[0].rect.right-deposit[0].rect.left);
-  const int rightWidth = static_cast<int>(deposit[1].rect.right-deposit[1].rect.left);
-
-  for (const auto& row : rows) {
-    struct Match { int score; int dx; VisibleControl field; };
-    std::vector<Match> leftCandidates, rightCandidates;
-    for (const auto& c : row.fields) {
-      const int width = static_cast<int>(c.rect.right-c.rect.left);
-      const int ldx = std::abs(centerX(c)-centerX(deposit[0]));
-      const int rdx = std::abs(centerX(c)-centerX(deposit[1]));
-      const int lWidthPenalty = std::min(180,std::abs(width-leftWidth))/3;
-      const int rWidthPenalty = std::min(180,std::abs(width-rightWidth))/3;
-      if (ldx <= columnTolerance)
-        leftCandidates.push_back({ldx*2+lWidthPenalty,ldx,c});
-      if (rdx <= columnTolerance)
-        rightCandidates.push_back({rdx*2+rWidthPenalty,rdx,c});
-    }
-    auto order = [](const Match& a,const Match& b) { return a.score < b.score; };
-    std::sort(leftCandidates.begin(),leftCandidates.end(),order);
-    std::sort(rightCandidates.begin(),rightCandidates.end(),order);
-    if (leftCandidates.empty() || rightCandidates.empty()) continue;
-    if (debug) ++debug->rowsWithBothColumns;
-
-    const Match& left = leftCandidates.front();
-    const Match& right = rightCandidates.front();
-    if (sameRect(left.field,right.field)) {
-      if (debug) ++debug->ambiguousRows;
-      continue;
-    }
-    // One control must not be a near-tie for both Initial and Final columns.
-    if (std::abs(centerX(left.field)-centerX(deposit[1])) <
-        std::abs(centerX(left.field)-centerX(deposit[0]))+24) {
-      if (debug) ++debug->ambiguousRows;
-      continue;
-    }
-    if (std::abs(centerX(right.field)-centerX(deposit[0])) <
-        std::abs(centerX(right.field)-centerX(deposit[1]))+24) {
-      if (debug) ++debug->ambiguousRows;
-      continue;
-    }
-    // A second equally plausible field in either column makes the row unsafe.
-    if (leftCandidates.size()>1 && leftCandidates[1].score<=left.score+18) {
-      if (debug) ++debug->ambiguousRows;
-      continue;
-    }
-    if (rightCandidates.size()>1 && rightCandidates[1].score<=right.score+18) {
-      if (debug) ++debug->ambiguousRows;
-      continue;
-    }
-
-    const int verticalGap = row.centerY-depositY;
-    const int score = verticalGap*3+left.score+right.score;
-    pairs.push_back({score,row.centerY,{left.field,right.field}});
-  }
-
-  if (debug) debug->pairs = pairs.size();
-  if (pairs.empty()) return {};
-  std::sort(pairs.begin(),pairs.end(),
-      [](const PairCandidate& a,const PairCandidate& b){return a.score<b.score;});
-  // If a second row is almost as plausible as the first, do not guess which
-  // pair represents Area. Require a clear best structural match.
-  if (pairs.size()>1) {
-    if (debug) debug->bestMargin = pairs[1].score-pairs[0].score;
-    if (pairs[1].score<=pairs[0].score+24) {
-      if (debug) ++debug->ambiguousRows;
-      return {};
-    }
-  }
-  std::vector<VisibleControl> best=pairs[0].pair;
-  if (centerX(best[0]) > centerX(best[1])) std::swap(best[0],best[1]);
-  return best;
-}
-
-// If the form exposes one Area endpoint through a single "Endereço"
-// caption, use that exact editable control as an anchor and find only its
-// opposite endpoint in the other Initial/Final column on the same row.
-static std::vector<VisibleControl> FieldsFor021101AreaByAddressAnchor(
-    const std::vector<VisibleControl>& controls,
-    const std::vector<VisibleControl>& deposit,
-    const std::vector<VisibleControl>& addressFields,
-    const RECT& window) {
-  if (deposit.size()!=2 || addressFields.size()!=1 ||
-      !Is021101Input(addressFields[0])) return {};
-
-  auto centerX=[](const VisibleControl& c) {
-    return (c.rect.left+c.rect.right)/2;
-  };
-  auto centerY=[](const VisibleControl& c) {
-    return (c.rect.top+c.rect.bottom)/2;
-  };
-  auto sameRect=[](const VisibleControl& a,const VisibleControl& b) {
-    return a.rect.left==b.rect.left && a.rect.top==b.rect.top &&
-      a.rect.right==b.rect.right && a.rect.bottom==b.rect.bottom;
-  };
-
-  const VisibleControl& anchor=addressFields[0];
-  const int anchorY=centerY(anchor);
-  const int depositY=(centerY(deposit[0])+centerY(deposit[1]))/2;
-  if(anchor.rect.left<window.left || anchor.rect.right>window.right ||
-      anchor.rect.top<window.top || anchor.rect.bottom>window.bottom ||
-      anchorY<=depositY+8 || anchorY>depositY+210) return {};
-
-  const int anchorDx0=std::abs(centerX(anchor)-centerX(deposit[0]));
-  const int anchorDx1=std::abs(centerX(anchor)-centerX(deposit[1]));
-  const int columnTolerance=125;
-  const bool anchorLeft=anchorDx0<=columnTolerance && anchorDx0+18<anchorDx1;
-  const bool anchorRight=anchorDx1<=columnTolerance && anchorDx1+18<anchorDx0;
-  if(anchorLeft==anchorRight) return {};
-
-  const VisibleControl& oppositeColumn=anchorLeft?deposit[1]:deposit[0];
-  const int expectedWidth=oppositeColumn.rect.right-oppositeColumn.rect.left;
-  struct Candidate { int score; VisibleControl control; };
-  std::vector<Candidate> candidates;
-  for(const auto& c:controls) {
-    if(!Is021101Input(c) || sameRect(c,anchor) ||
-        c.rect.left<window.left || c.rect.right>window.right ||
-        c.rect.top<window.top || c.rect.bottom>window.bottom) continue;
-    const int dx=std::abs(centerX(c)-centerX(oppositeColumn));
-    const int dy=std::abs(centerY(c)-anchorY);
-    const int width=static_cast<int>(c.rect.right-c.rect.left);
-    if(dx>columnTolerance || dy>26 || width<25 ||
-        std::abs(width-expectedWidth)>std::max(35,expectedWidth/2)) continue;
-    candidates.push_back({dx+dy*3+std::abs(width-expectedWidth)/2,c});
-  }
-  std::sort(candidates.begin(),candidates.end(),
-      [](const Candidate& a,const Candidate& b){return a.score<b.score;});
-  std::vector<Candidate> unique;
-  for(const auto& candidate:candidates) {
-    const bool duplicate=std::any_of(unique.begin(),unique.end(),
-        [&](const Candidate& prior){return sameRect(prior.control,candidate.control);});
-    if(!duplicate) unique.push_back(candidate);
-  }
-  if(unique.empty()) return {};
-  if(unique.size()>1 && unique[1].score<=unique[0].score+12) return {};
-  std::vector<VisibleControl> result={anchor,unique[0].control};
-  if(centerX(result[0])>centerX(result[1])) std::swap(result[0],result[1]);
-  return result;
-}
-
-// The Deposit labels are sometimes missing from the MSHTML accessibility tree.
-// When that happens, resolve the two Deposit inputs only as the pair immediately
-// above the already-resolved Area Initial/Final pair, in the same two columns.
-// Ambiguous rows or competing controls are rejected rather than guessed.
-static std::vector<VisibleControl> FieldsFor021101PairAbove(
-    const std::vector<VisibleControl>& controls,
-    const std::vector<VisibleControl>& lowerPair,
-    const RECT& window) {
-  if (lowerPair.size() != 2) return {};
-  auto centerX = [](const VisibleControl& c) {
-    return (c.rect.left + c.rect.right) / 2;
-  };
-  auto centerY = [](const VisibleControl& c) {
-    return (c.rect.top + c.rect.bottom) / 2;
-  };
-  auto sameRect = [](const VisibleControl& a, const VisibleControl& b) {
-    return a.rect.left == b.rect.left && a.rect.top == b.rect.top &&
-        a.rect.right == b.rect.right && a.rect.bottom == b.rect.bottom;
-  };
-
-  const int lowerY = (centerY(lowerPair[0]) + centerY(lowerPair[1])) / 2;
-  const int referenceWidth = static_cast<int>(
-      lowerPair[0].rect.right-lowerPair[0].rect.left);
-  const int tolerance = std::max(36, std::min(90, referenceWidth/2 + 18));
-  struct Row {
-    int y = 0;
-    std::vector<VisibleControl> fields;
-  };
-  std::vector<Row> rows;
-  for (const auto& c : controls) {
-    if (!Is021101Input(c) || sameRect(c, lowerPair[0]) ||
-        sameRect(c, lowerPair[1])) continue;
-    if (c.rect.left < window.left || c.rect.right > window.right ||
-        c.rect.top < window.top || c.rect.bottom > window.bottom) continue;
-    const int y = centerY(c);
-    const int verticalGap = lowerY-y;
-    if (verticalGap < 12 || verticalGap > 110) continue;
-    const int dxLeft = std::abs(centerX(c)-centerX(lowerPair[0]));
-    const int dxRight = std::abs(centerX(c)-centerX(lowerPair[1]));
-    if (std::min(dxLeft,dxRight) > tolerance ||
-        std::abs(dxLeft-dxRight) < 18) continue;
-
-    auto row = std::find_if(rows.begin(), rows.end(),
-        [&](const Row& prior) { return std::abs(prior.y-y) <= 14; });
-    if (row == rows.end()) {
-      rows.push_back({y,{c}});
-    } else {
-      const bool duplicate = std::any_of(row->fields.begin(),row->fields.end(),
-          [&](const VisibleControl& prior) { return sameRect(prior,c); });
-      if (!duplicate) row->fields.push_back(c);
-      row->y = (row->y+y)/2;
-    }
-  }
-
-  int bestScore = 100000000;
-  int secondScore = 100000000;
-  std::vector<VisibleControl> best;
-  for (const auto& row : rows) {
-    const VisibleControl* left = nullptr;
-    const VisibleControl* right = nullptr;
-    int leftScore = 100000, rightScore = 100000;
-    int leftSecond = 100000, rightSecond = 100000;
-    for (const auto& c : row.fields) {
-      const int dxLeft = std::abs(centerX(c)-centerX(lowerPair[0]));
-      const int dxRight = std::abs(centerX(c)-centerX(lowerPair[1]));
-      if (dxLeft <= tolerance && dxLeft+18 < dxRight) {
-        if (dxLeft < leftScore) { leftSecond=leftScore; leftScore=dxLeft; left=&c; }
-        else if (dxLeft < leftSecond) leftSecond=dxLeft;
-      }
-      if (dxRight <= tolerance && dxRight+18 < dxLeft) {
-        if (dxRight < rightScore) { rightSecond=rightScore; rightScore=dxRight; right=&c; }
-        else if (dxRight < rightSecond) rightSecond=dxRight;
-      }
-    }
-    if (!left || !right || sameRect(*left,*right)) continue;
-    if (leftSecond <= leftScore+10 || rightSecond <= rightScore+10) continue;
-    const int score = leftScore+rightScore+std::abs((lowerY-row.y)-35);
-    if (score < bestScore) {
-      secondScore=bestScore;
-      bestScore=score;
-      best={*left,*right};
-    } else if (score < secondScore) {
-      secondScore=score;
-    }
-  }
-  if (best.size()!=2 || secondScore <= bestScore+10) return {};
-  if (centerX(best[0]) > centerX(best[1])) std::swap(best[0],best[1]);
-  return best;
-}
-
-static bool LooksLike021101Form(HWND hwnd) {
-  const auto controls = Controls021101(hwnd);
-  bool warehouse = false, deposit = false, area = false;
-  bool count = false, visualize = false, back = false;
-  int inputs = 0, numericRows = 0, checkboxes = 0;
-  wchar_t rawTitle[512] = {};
-  GetWindowTextW(hwnd, rawTitle, 512);
-  std::wstring title(rawTitle);
-  std::transform(title.begin(),title.end(),title.begin(),towlower);
-  const bool explicitCountTitle =
-      title.find(L"conciliacao da contagem") != std::wstring::npos ||
-      title.find(L"conciliação da contagem") != std::wstring::npos ||
-      title.find(L"02.11.01") != std::wstring::npos;
-  const bool explicitCountDocument = Has021101PromaxDocument(hwnd);
-  auto isCheck = [](const VisibleControl& c) {
-    return c.type == UIA_CheckBoxControlTypeId || c.type == UIA_RadioButtonControlTypeId ||
-      c.legacyRole == ROLE_SYSTEM_CHECKBUTTON || c.legacyRole == ROLE_SYSTEM_RADIOBUTTON;
-  };
-  for (const auto& c : controls) {
-    const std::wstring name = Normalize021101(c.name);
-    if (name.find(L"armazem") != std::wstring::npos) warehouse = true;
-    if (name.find(L"deposito") != std::wstring::npos) deposit = true;
-    if (name.find(L"area") != std::wstring::npos) area = true;
-    // Count header may have a suffix in Edge's accessible name, but must
-    // never match "Recontagem". That column is not the requested identifier.
-    if (name.rfind(L"contagem",0)==0 && name.rfind(L"recontagem",0)!=0) count = true;
-    if (Is021101Button(c) && name == L"voltar") back = true;
-    if (Is021101VisualizeAction(c)) visualize = true;
-    if (Is021101Input(c)) ++inputs;
-    if (isCheck(c)) ++checkboxes;
-    if (!Is021101Input(c) && !Is021101Button(c) && !isCheck(c) &&
-        !name.empty() && name.size() <= 3 &&
-        std::all_of(name.begin(), name.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
-      ++numericRows;
-  }
-  // Promax's authenticated 02.11.01 title/document can be present while
-  // MSHTML omits the individual Deposit/Area captions. In that case require
-  // the full filter structure (six edit/combobox controls + Visualizar).
-  // A title or URL alone is never sufficient.
-  const bool explicitReport = explicitCountTitle || explicitCountDocument;
-  const bool filterSurface =
-      (count && visualize) ||
-      (warehouse && deposit && area && inputs >= 6 && visualize) ||
-      (explicitReport && inputs >= 6 && visualize);
-  const bool resultsSurface = back && count && numericRows > 0 && checkboxes > 0;
-  return filterSurface || resultsSurface;
-}
-
-static thread_local std::wstring COUNT021101_ISSUE;
-static bool Fill021101(HWND hwnd, const std::wstring* values) {
-  COUNT021101_ISSUE = L"window";
-  RECT window = {};
-  if (!GetWindowRect(hwnd, &window)) return false;
-
-  auto isCheck = [](const VisibleControl& c) {
-    return c.type == UIA_CheckBoxControlTypeId || c.type == UIA_RadioButtonControlTypeId ||
-      c.legacyRole == ROLE_SYSTEM_CHECKBUTTON || c.legacyRole == ROLE_SYSTEM_RADIOBUTTON;
-  };
-
-  std::vector<VisibleControl> controls;
-  std::vector<VisibleControl> warehouse, deposit, area;
-  size_t warehouseLabels=0, depositLabels=0, areaLabels=0;
-  size_t ruaFieldsFound=0;
-  AreaGeometryDebug areaGeometryDebug;
-  size_t edits=0, combos=0;
-  bool returnedFromResults = false;
-  bool filtersReady = false;
-
-  // A title can be visible before the Promax form has finished rendering.
-  // Poll the same window until the complete filter set is accessible.
-  // "Voltar" is clicked only when a count-results grid is actually detected;
-  // its mere presence is not proof that the browser is on a results page.
-  for (int attempt=0; attempt<24; ++attempt) {
-    controls = Controls021101(hwnd);
-    warehouseLabels=depositLabels=areaLabels=0;
-    ruaFieldsFound=0;
-    warehouse = FieldsFor021101Key(controls, L"armazem", 1, &warehouseLabels);
-    deposit = FieldsFor021101Key(controls, L"deposito", 2, &depositLabels);
-    area = FieldsFor021101Key(controls, L"area", 2, &areaLabels);
-    // Some Promax 02.11.01 layouts label the two area-range fields as "Rua".
-    // Other builds expose one "Endereço" caption for the same two endpoints.
-    // Both aliases are accepted only when their field is geometrically tied
-    // to the Initial/Final row aligned with the already-resolved Deposit pair.
-    if (area.size() != 2 && areaLabels == 0 &&
-        warehouse.size() == 1 && deposit.size() == 2) {
-      size_t ruaLabels = 0;
-      const auto ruaFields = FieldsFor021101Key(controls, L"rua", 2, &ruaLabels);
-      ruaFieldsFound = ruaFields.size();
-      size_t addressFieldLabels = 0;
-      const auto addressFields = FieldsFor021101Key(
-          controls, L"endereco", 1, &addressFieldLabels);
-      auto hasAlias = [&](const wchar_t* key) {
-        return std::any_of(controls.begin(), controls.end(), [&](const VisibleControl& control) {
-          if (!Is021101Label(control) && !Is021101Input(control)) return false;
-          return Normalize021101(control.name).find(key) != std::wstring::npos;
-        });
-      };
-      const bool noCompetingAlias =
-          !hasAlias(L"setor") && !hasAlias(L"local") &&
-          !hasAlias(L"zona") && !hasAlias(L"regiao") &&
-          !hasAlias(L"corredor") && !hasAlias(L"prateleira") &&
-          !hasAlias(L"estante");
-      if (ruaLabels == 2 && noCompetingAlias) {
-        if (ruaFields.size() == 2) {
-          area = ruaFields;
-        } else {
-          // Label association can fail when each "Rua" caption is exposed
-          // separately from its edit. Anchor the two endpoints to the exact
-          // Initial/Final columns already identified for Deposit.
-          area = FieldsFor021101AreaByGeometry(controls, deposit, window, &areaGeometryDebug);
-        }
-      } else if (ruaLabels == 0 && addressFieldLabels == 1 &&
-                 noCompetingAlias && !hasAlias(L"posicao") &&
-                 addressFields.size() == 1) {
-        // Do not treat any arbitrary remaining edit as an Area endpoint:
-        // the single Endereço-linked edit must be one of the two controls
-        // in the geometrically validated row directly below the Deposit
-        // range. The matching opposite endpoint is then resolved by column.
-        auto geometryArea = FieldsFor021101AreaByGeometry(controls, deposit, window, &areaGeometryDebug);
-        const auto sameRect = [](const VisibleControl& a, const VisibleControl& b) {
-          return a.rect.left == b.rect.left && a.rect.top == b.rect.top &&
-              a.rect.right == b.rect.right && a.rect.bottom == b.rect.bottom;
-        };
-        const bool addressAnchorsPair = geometryArea.size() == 2 &&
-            std::any_of(geometryArea.begin(), geometryArea.end(),
-                [&](const VisibleControl& field) { return sameRect(field, addressFields[0]); });
-        if (addressAnchorsPair) area = geometryArea;
-        else area = FieldsFor021101AreaByAddressAnchor(controls, deposit, addressFields, window);
-      } else if (ruaLabels == 0 && addressFieldLabels == 0 &&
-                 noCompetingAlias && !hasAlias(L"posicao")) {
-        // Some Promax builds omit the Area caption entirely from both UIA
-        // and MSAA. In that case, resolve Area only as the unique pair of
-        // editable controls aligned with the Deposit Initial/Final columns
-        // on the next row below Deposit. Never pick unanchored controls.
-        area = FieldsFor021101AreaByGeometry(controls, deposit, window, &areaGeometryDebug);
-      }
-    }
-    // If Promax omits the Deposit captions, anchor that pair to the exact
-    // Initial/Final columns of the resolved Area pair shown on the filter form.
-    if (deposit.size() != 2 && warehouse.size() == 1 && area.size() == 2)
-      deposit = FieldsFor021101PairAbove(controls, area, window);
-    edits=combos=0;
-    bool hasBack=false, hasVisualize=false, hasCountHeader=false;
-    int numericRows=0, checkboxes=0;
-    const VisibleControl* backButton = nullptr;
-    for (const auto& c : controls) {
-      if (c.type == UIA_EditControlTypeId || c.legacyRole == ROLE_SYSTEM_TEXT) ++edits;
-      if (c.type == UIA_ComboBoxControlTypeId || c.legacyRole == ROLE_SYSTEM_COMBOBOX) ++combos;
-      const std::wstring name = Normalize021101(c.name);
-      if (Is021101Button(c) && name == L"voltar") {
-        hasBack = true;
-        backButton = &c;
-      }
-      if (Is021101VisualizeAction(c)) hasVisualize = true;
-      if (name == L"contagem" && !Is021101Input(c) && !Is021101Button(c))
-        hasCountHeader = true;
-      if (isCheck(c)) ++checkboxes;
-      if (!Is021101Input(c) && !Is021101Button(c) && !isCheck(c) &&
-          !name.empty() && name.size() <= 3 &&
-          std::all_of(name.begin(), name.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
-        ++numericRows;
-    }
-
-    if (warehouse.size() == 1 && deposit.size() == 2 && area.size() == 2) {
-      filtersReady = true;
-      break;
-    }
-
-    const bool countResultsVisible = hasCountHeader && numericRows > 0 && checkboxes > 0;
-    if (!returnedFromResults && hasBack && !hasVisualize && countResultsVisible && backButton) {
-      COUNT021101_ISSUE = L"results-back";
-      if (!ClickControl(*backButton)) { COUNT021101_ISSUE = L"back-button"; return false; }
-      returnedFromResults = true;
-      Sleep(700);
-      continue;
-    }
-    if (attempt < 23) Sleep(250);
-  }
-
-  if (!filtersReady) {
-    auto countAllowedName = [&](const std::vector<std::wstring>& keys) -> size_t {
-      size_t total = 0;
-      for (const auto& control : controls) {
-        if (!Is021101Label(control) && !Is021101Input(control)) continue;
-        const std::wstring name = Normalize021101(control.name);
-        if (name.empty()) continue;
-        for (const auto& key : keys) {
-          if (name.find(key) != std::wstring::npos) { ++total; break; }
-        }
-      }
-      return total;
-    };
-    // Count only approved label categories on the live filter screen. Do not
-    // serialize control names, user-entered values, or arbitrary page text.
-    const size_t sectorLabels = countAllowedName({L"setor"});
-    const size_t localLabels = countAllowedName({L"local"});
-    const size_t zoneLabels = countAllowedName({L"zona", L"regiao"});
-    const size_t streetLabels = countAllowedName({L"rua"});
-    const size_t aisleLabels = countAllowedName({L"corredor"});
-    const size_t rackLabels = countAllowedName({L"prateleira", L"estante"});
-    const size_t addressLabels = countAllowedName({L"endereco", L"posicao"});
-    const size_t enderecoLabels = countAllowedName({L"endereco"});
-    const size_t posicaoLabels = countAllowedName({L"posicao"});
-    COUNT021101_ISSUE = L"filter-fields:warehouse=" + std::to_wstring(warehouse.size()) +
-      L":deposit=" + std::to_wstring(deposit.size()) + L":area=" + std::to_wstring(area.size()) +
-      L":edits=" + std::to_wstring(edits) + L":combos=" + std::to_wstring(combos) +
-      L":wlabels=" + std::to_wstring(warehouseLabels) +
-      L":dlabels=" + std::to_wstring(depositLabels) +
-      L":alabels=" + std::to_wstring(areaLabels) +
-      L":returned=" + (returnedFromResults ? L"1" : L"0") +
-      L":sector=" + std::to_wstring(sectorLabels) +
-      L":local=" + std::to_wstring(localLabels) +
-      L":zone=" + std::to_wstring(zoneLabels) +
-      L":street=" + std::to_wstring(streetLabels) +
-      L":aisle=" + std::to_wstring(aisleLabels) +
-      L":rack=" + std::to_wstring(rackLabels) +
-      L":address=" + std::to_wstring(addressLabels) +
-      L":streetfields=" + std::to_wstring(ruaFieldsFound) +
-      L":geometryarea=" + std::to_wstring(area.size()) +
-      L":endereco=" + std::to_wstring(enderecoLabels) +
-      L":posicao=" + std::to_wstring(posicaoLabels) +
-      L":grows=" + std::to_wstring(areaGeometryDebug.rows) +
-      L":gpairrows=" + std::to_wstring(areaGeometryDebug.rowsWithBothColumns) +
-      L":gpairs=" + std::to_wstring(areaGeometryDebug.pairs) +
-      L":gambig=" + std::to_wstring(areaGeometryDebug.ambiguousRows);
-    return false;
-  }
-
-  std::vector<VisibleControl> allFields = warehouse;
-  allFields.insert(allFields.end(), deposit.begin(), deposit.end());
-  allFields.insert(allFields.end(), area.begin(), area.end());
-  for (size_t i=0; i<allFields.size(); ++i) {
-    for (size_t j=i+1; j<allFields.size(); ++j) {
-      const RECT& a = allFields[i].rect;
-      const RECT& b = allFields[j].rect;
-      if (a.left==b.left && a.top==b.top && a.right==b.right && a.bottom==b.bottom) {
-        // Group indexes: 0=warehouse, 1-2=deposit endpoints, 3-4=area endpoints.
-        COUNT021101_ISSUE = L"filter-fields-overlap:" +
-            std::to_wstring(i) + L":" + std::to_wstring(j);
-        return false;
-      }
-    }
-  }
-
-  COUNT021101_ISSUE = L"filter-readback-warehouse";
-  if (!Fill031120Control(warehouse[0], values[0])) return false;
-  COUNT021101_ISSUE = L"filter-readback-deposit-from";
-  if (!Fill031120Control(deposit[0], values[1])) return false;
-  COUNT021101_ISSUE = L"filter-readback-deposit-to";
-  if (!Fill031120Control(deposit[1], values[2])) return false;
-  COUNT021101_ISSUE = L"filter-readback-area-from";
-  if (!Fill031120Control(area[0], values[3])) return false;
-  COUNT021101_ISSUE = L"filter-readback-area-to";
-  if (!Fill031120Control(area[1], values[4])) return false;
-
-  controls = Controls021101(hwnd);
-  struct CountRow { std::wstring id; VisibleControl label; VisibleControl checkbox; };
-  const std::wstring desiredCount = Normalize021101(values[5]);
-  const VisibleControl* countHeader = nullptr;
-  std::vector<CountRow> rows;
-  size_t bestMappedRows = 0;
-  bool ambiguousCountTable = false;
-  size_t countHeaderCandidates=0,numericLabels=0,numericUnderHeader=0;
-  size_t checkControls=0,numericWithCheckbox=0,mappedRowsTotal=0;
-  for(const auto& c:controls)if(isCheck(c))++checkControls;
-
-  // The count grid sits beside the deposit/area filters in this Promax layout.
-  // Do not require its header to be below the filter panel: identify the
-  // "Contagem" header whose numeric rows have aligned checkboxes underneath.
-  for (const auto& header : controls) {
-    const std::wstring headerName=Normalize021101(header.name);
-    // Match the dedicated Contagem column only. "Recontagem" contains
-    // the same substring but is a separate column and must never be selected.
-    if (headerName != L"contagem" ||
-        Is021101Input(header) || header.type == UIA_ButtonControlTypeId ||
-        isCheck(header)) continue;
-    ++countHeaderCandidates;
-    const int headerCenterX=(header.rect.left+header.rect.right)/2;
-    const int headerWidth=static_cast<int>(header.rect.right-header.rect.left);
-    const int derivedColumnTolerance=headerWidth/2+10;
-    const int columnXTolerance=derivedColumnTolerance>36?derivedColumnTolerance:36;
-    std::vector<CountRow> candidateRows;
-    for (const auto& label : controls) {
-      if (Is021101Input(label) || label.type == UIA_ButtonControlTypeId || isCheck(label)) continue;
-      const std::wstring id = Normalize021101(label.name);
-      if (id.empty() || id.size() > 3 ||
-          !std::all_of(id.begin(), id.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; })) continue;
-      ++numericLabels;
-      if (label.rect.top < header.rect.bottom - 2 ||
-          label.rect.top > header.rect.bottom + 360) continue;
-      const int labelCenterX=(label.rect.left+label.rect.right)/2;
-      // Restrict numeric cells to the horizontal column band under the
-      // Contagem header; neighboring Deposito/Recontagem cells share row Y.
-      if(std::abs(labelCenterX-headerCenterX)>columnXTolerance) continue;
-      ++numericUnderHeader;
-
-      const VisibleControl* checkbox = nullptr;
-      int bestGap = 100000;
-      const int rowY = (label.rect.top + label.rect.bottom) / 2;
-      for (const auto& candidate : controls) {
-        if (!isCheck(candidate)) continue;
-        const int checkboxY = (candidate.rect.top + candidate.rect.bottom) / 2;
-        const int gap = label.rect.left - candidate.rect.right;
-        if (std::abs(checkboxY-rowY) <= 28 && gap >= -12 && gap <= 240 && gap < bestGap) {
-          checkbox = &candidate;
-          bestGap = gap;
-        }
-      }
-      if (!checkbox) continue;
-      ++numericWithCheckbox;
-      const bool duplicate = std::any_of(candidateRows.begin(),candidateRows.end(),
-          [&](const CountRow& prior) {
-            return prior.id==id &&
-              prior.checkbox.rect.left==checkbox->rect.left &&
-              prior.checkbox.rect.top==checkbox->rect.top &&
-              prior.checkbox.rect.right==checkbox->rect.right &&
-              prior.checkbox.rect.bottom==checkbox->rect.bottom;
-          });
-      if (!duplicate) candidateRows.push_back({id,label,*checkbox});
-    }
-    mappedRowsTotal += candidateRows.size();
-
-    if(candidateRows.size()>bestMappedRows) {
-      bestMappedRows=candidateRows.size();
-      countHeader=&header;
-      rows.swap(candidateRows);
-      ambiguousCountTable=false;
-    } else if(candidateRows.size()>0 && candidateRows.size()==bestMappedRows && countHeader) {
-      const int priorHeaderCenterX=(countHeader->rect.left+countHeader->rect.right)/2;
-      const int currentHeaderCenterX=(header.rect.left+header.rect.right)/2;
-      const bool sameColumn=std::abs(priorHeaderCenterX-currentHeaderCenterX)<=10;
-      const bool sameMappedRows=candidateRows.size()==rows.size() &&
-        std::all_of(candidateRows.begin(),candidateRows.end(),[&](const CountRow& candidateRow) {
-          return std::any_of(rows.begin(),rows.end(),[&](const CountRow& priorRow) {
-            return priorRow.id==candidateRow.id &&
-              priorRow.checkbox.rect.left==candidateRow.checkbox.rect.left &&
-              priorRow.checkbox.rect.top==candidateRow.checkbox.rect.top &&
-              priorRow.checkbox.rect.right==candidateRow.checkbox.rect.right &&
-              priorRow.checkbox.rect.bottom==candidateRow.checkbox.rect.bottom;
-          });
-        });
-      // Some Promax/Edge accessibility trees publish the same column header
-      // twice in separate containers. Treat those as duplicates only when
-      // both the horizontal column and every mapped checkbox row are identical.
-      if(sameColumn && sameMappedRows) {
-        if(header.rect.bottom>countHeader->rect.bottom) countHeader=&header;
-      } else {
-        ambiguousCountTable=true;
-      }
-    }
-  }
-  if(!countHeader || rows.empty()) {
-    COUNT021101_ISSUE=L"count-column-header-or-rows:h="+
-        std::to_wstring(countHeaderCandidates)+L":n="+
-        std::to_wstring(numericLabels)+L":u="+
-        std::to_wstring(numericUnderHeader)+L":c="+
-        std::to_wstring(checkControls)+L":a="+
-        std::to_wstring(numericWithCheckbox)+L":m="+
-        std::to_wstring(mappedRowsTotal);
-    return false;
-  }
-  if(ambiguousCountTable) {
-    COUNT021101_ISSUE=L"count-column-ambiguous:h="+
-        std::to_wstring(countHeaderCandidates)+L":n="+
-        std::to_wstring(numericLabels)+L":u="+
-        std::to_wstring(numericUnderHeader)+L":c="+
-        std::to_wstring(checkControls)+L":a="+
-        std::to_wstring(numericWithCheckbox)+L":m="+
-        std::to_wstring(mappedRowsTotal);
-    return false;
-  }
-
-  const size_t desiredMatches=static_cast<size_t>(std::count_if(rows.begin(),rows.end(),
-      [&](const CountRow& row){return row.id==desiredCount;}));
-  if(desiredMatches==0) {
-    COUNT021101_ISSUE=L"count-row-not-found:"+desiredCount+L":mapped="+std::to_wstring(rows.size());
-    return false;
-  }
-  if(desiredMatches!=1) {
-    COUNT021101_ISSUE=L"count-row-ambiguous:"+desiredCount+L":matches="+std::to_wstring(desiredMatches);
-    return false;
-  }
-  for (const auto& row : rows) {
-    const bool shouldBeSelected=row.id==desiredCount;
-    if (!SelectOCPOption(hwnd,row.checkbox,shouldBeSelected)) {
-      COUNT021101_ISSUE = L"count-checkbox-state-unavailable:" + row.id;
-      return false;
-    }
-  }
-
-  // Re-read every checkbox after the complete pass. The selected count must
-  // be exactly the requested ID, with no other count left selected.
-  size_t selectedRows=0;
-  for (const auto& row : rows) {
-    bool state=false, readable=false;
-    for(int retry=0;retry<4 && !readable;++retry) {
-      readable=ReadOCPOptionState(hwnd,row.checkbox,&state);
-      if(!readable) Sleep(120);
-    }
-    if(!readable) {
-      COUNT021101_ISSUE=L"count-checkbox-readback-unavailable:"+row.id;
-      return false;
-    }
-    if(state) ++selectedRows;
-    if(state!=(row.id==desiredCount)) {
-      COUNT021101_ISSUE=std::wstring(L"count-selection-mismatch:")+row.id+
-          std::wstring(L":expected=")+(row.id==desiredCount?std::wstring(L"1"):std::wstring(L"0"))+
-          std::wstring(L":actual=")+(state?std::wstring(L"1"):std::wstring(L"0"));
-      return false;
-    }
-  }
-  if(selectedRows!=1) {
-    COUNT021101_ISSUE=L"count-selection-total:"+std::to_wstring(selectedRows);
-    return false;
-  }
-
-  controls = Controls021101(hwnd);
-  const VisibleControl* visualize = nullptr;
-  for (const auto& c : controls) {
-    if (Is021101VisualizeAction(c) &&
-        (!visualize || c.rect.top > visualize->rect.top)) visualize = &c;
-  }
-  if (!visualize) { COUNT021101_ISSUE = L"visualizar-button"; return false; }
-  COUNT021101_ISSUE = L"count-6-selected;visualizar-click";
-  if(!ClickControl(*visualize)) {
-    COUNT021101_ISSUE=L"visualizar-click-failed";
-    return false;
-  }
-
-  // Do not report success merely because the button received a click.
-  // Wait until the result view exposes Voltar and both export controls.
-  bool hasBack=false,hasVisualize=false,hasCsv=false,hasPdf=false;
-  for(int attempt=0;attempt<100;++attempt) {
-    controls=Controls021101(hwnd);
-    hasBack=hasVisualize=hasCsv=hasPdf=false;
-    for(const auto& c:controls) {
-      const std::wstring name=Normalize021101(c.name);
-      if(!Is021101Button(c)) continue;
-      if(name==L"voltar") hasBack=true;
-      if(name.find(L"visualizar")!=std::wstring::npos) hasVisualize=true;
-      if(name.find(L"csv")!=std::wstring::npos) hasCsv=true;
-      if(name.find(L"pdf")!=std::wstring::npos) hasPdf=true;
-    }
-    if(hasBack && !hasVisualize && hasCsv && hasPdf) {
-      COUNT021101_ISSUE=L"results-ready;count-6-selected";
-      return true;
-    }
-    Sleep(300);
-  }
-  COUNT021101_ISSUE=L"visualizar-results-timeout:back="+
-      std::to_wstring(hasBack?1:0)+L":visualizar="+
-      std::to_wstring(hasVisualize?1:0)+L":csv="+
-      std::to_wstring(hasCsv?1:0)+L":pdf="+std::to_wstring(hasPdf?1:0);
-  return false;
-}
-
 // Read-only visual confirmation for legacy IE controls whose labels are exposed
 // but whose radio/check state is absent from UI Automation. Never toggles them.
 struct OCPVisual {
@@ -3221,10 +2309,6 @@ static BOOL CALLBACK FindReportForDownload(HWND hwnd, LPARAM raw) {
   std::wstring name(title);
   std::transform(name.begin(), name.end(), name.begin(), towlower);
   if ((name.find(L"movimenta") != std::wstring::npos && name.find(L"estoque") != std::wstring::npos) ||
-      name.find(L"conciliação da contagem") != std::wstring::npos ||
-      name.find(L"conciliacao da contagem") != std::wstring::npos ||
-      name.find(L"02.11.01") != std::wstring::npos ||
-      Has021101PromaxDocument(hwnd) ||
       name.find(L"planilha de acompanhamento") != std::wstring::npos ||
       name.find(L"03.11.20") != std::wstring::npos ||
       name.find(L"ocp carregamento") != std::wstring::npos ||
@@ -3323,10 +2407,6 @@ static napi_value Act(napi_env env, napi_callback_info info) {
   if (valid && stage == L"filters03023601") {
     valid = ReadString(env,argv[1],"mapFrom",&values[0]) && ReadString(env,argv[1],"mapTo",&values[1]);
   }
-  if (valid && stage == L"filters021101") {
-    const char* names[] = {"warehouse","depositFrom","depositTo","areaFrom","areaTo","countId"};
-    for (int i = 0; i < 6; ++i) valid = ReadString(env, argv[1], names[i], &values[i], 12) && valid;
-  }
   if(valid && stage==L"filters030519")valid=ReadString(env,argv[1],"dateFrom",&values[0])&&ReadString(env,argv[1],"dateTo",&values[1]);
   if (valid && stage == L"filters030526") {
     const char* names[] = {"dateFrom","dateTo","caixaFrom","caixaTo","valeFrom","valeTo"};
@@ -3342,9 +2422,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
       if (FAILED(initialized)) { result = L"com-unavailable"; return; }
       SetProcessDPIAware();
-      const bool countStage = stage==L"filters021101" || stage==L"csv021101" ||
-          stage==L"pdf021101" || stage==L"close021101";
-      const bool ocpStage=stage==L"shortcut021101"||stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||stage==L"shortcut030526"||stage==L"filters030526"||stage==L"csv030526"||stage==L"pdf030526"||stage==L"shortcut031129"||stage==L"filters031129"||stage==L"csv031129"||countStage;
+      const bool ocpStage=stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||stage==L"shortcut030526"||stage==L"filters030526"||stage==L"csv030526"||stage==L"pdf030526"||stage==L"shortcut031129"||stage==L"filters031129"||stage==L"csv031129"||countStage;
       if(ocpStage){MSG message={};PeekMessageW(&message,nullptr,0,0,PM_NOREMOVE);}
       if (stage == L"save") {
         result = SaveDialog(savePath);
@@ -3352,18 +2430,9 @@ static napi_value Act(napi_env env, napi_callback_info info) {
         return;
       }
       const bool shortcutStage = stage == L"shortcut" || stage == L"shortcut031120" ||
-          stage == L"shortcut031129" || stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut021101" || stage == L"shortcut030526";
+          stage == L"shortcut031129" || stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut030526";
       TargetWindow target = { nullptr, shortcutStage, -1 };
-      if (countStage) {
-        // The active Promax tab can retain a generic Edge/PromaxWeb title in
-        // IE mode even after the report shortcut has opened. For the filter
-        // stage, accept the active Promax window as a candidate and let
-        // Fill021101 prove the complete filter set before entering any value.
-        // CSV/PDF stages still require an identified report window.
-        target.hwnd = WaitFor021101Window(
-            stage==L"filters021101" ? 60 : 10,
-            stage==L"filters021101" ? false : true);
-      } else if(stage==L"filters030519"||stage==L"csv030519"||stage==L"generate030519"||stage==L"close030519"){
+      if(stage==L"filters030519"||stage==L"csv030519"||stage==L"generate030519"||stage==L"close030519"){
         HWND report=nullptr;EnumWindows(FindABCSalesWindow,reinterpret_cast<LPARAM>(&report));target.hwnd=report;
       } else if (stage == L"filters030526" || stage == L"csv030526" || stage == L"pdf030526") {
         HWND report=nullptr; EnumWindows(FindValesWindow,reinterpret_cast<LPARAM>(&report)); target.hwnd=report;
@@ -3385,8 +2454,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       RECT r = {};
       if (!target.hwnd || !GetWindowRect(target.hwnd, &r)) result = L"window-not-found";
       else {
-        if(stage==L"close021101"){result=L"close-disabled";}
-        else if(stage==L"close030519"||stage==L"close03023601"){PostMessageW(target.hwnd,WM_CLOSE,0,0);result=L"ok";}
+        if(stage==L"close030519"||stage==L"close03023601"){PostMessageW(target.hwnd,WM_CLOSE,0,0);result=L"ok";}
         else if (shortcutStage && !IsWindowEnabled(target.hwnd)) {
           result = L"shortcut-window-disabled";
         }
@@ -3413,7 +2481,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
               stage == L"shortcut030526" ? L"03.05.26" :
               stage == L"shortcut031120" ? L"03.11.20" :
               stage == L"shortcut031129" ? L"03.11.29" :
-              stage == L"shortcut021101" ? L"02.11.01" : L"02.05.01";
+              L"02.05.01";
           // FindTarget already scores the live operator-facing Promax frame.
           // Do not cycle through every background Edge window if its shortcut
           // controls are missing; that behavior repeatedly steals foreground.
@@ -3425,7 +2493,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             if (!FocusWindow(candidate)) continue;
             // The Promax home shortcut can appear asynchronously after the IE-mode tab activates.
             // Retry discovery for the 02.05.01 route only; other reports keep their existing timing.
-            const int shortcutControlAttempts = (stage == L"shortcut" || stage == L"shortcut021101" || stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut030526" || stage == L"shortcut031129") ? 12 : 1;
+            const int shortcutControlAttempts = (stage == L"shortcut" || stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut030526" || stage == L"shortcut031129") ? 12 : 1;
             bool shortcutOpened = false;
             for (int attempt = 0; attempt < shortcutControlAttempts; ++attempt) {
               const ShortcutControls controls = FindShortcutControls(candidate);
@@ -3446,7 +2514,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             }
             if (!shortcutOpened) continue;
             result = L"shortcut-no-report-window";
-            const int waitAttempts = stage == L"shortcut021101" ? 45 : 30;
+            const int waitAttempts = 30;
             for (int i = 0; i < waitAttempts; ++i) {
               Sleep(200);
               if(stage==L"shortcut030519"){
@@ -3465,19 +2533,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
                 HWND teamRoster = nullptr;
                 EnumWindows(FindTeamRosterWindow, reinterpret_cast<LPARAM>(&teamRoster));
                 if (teamRoster) { result = L"ok"; break; }
-              } else if (stage == L"shortcut021101") {
-                // One bounded wait with a title/document-only probe. Avoid
-                // nested full window enumerations while the IE report opens.
-                // The shortcut can leave Edge on a generic PromaxWeb frame
-                // while the report form is still hydrating. Accept only the
-                // active authenticated Promax surface here; filters021101
-                // immediately runs Fill021101, which must prove the unique
-                // warehouse/deposit/area/count controls and read back values
-                // before any filter is entered.
-                HWND report = WaitFor021101Window(120, false);
-                if (report) {
-                  result = L"ok";
-                } else {
+              } else {
                   result = L"shortcut-no-report-window:visible=" +
                       std::to_wstring(IsWindowVisible(candidate) ? 1 : 0) +
                       L":minimized=" + std::to_wstring(IsIconic(candidate) ? 1 : 0) +
@@ -3506,28 +2562,6 @@ static napi_value Act(napi_env env, napi_callback_info info) {
               L"031120-filter-controls-not-found:" + REPORT_031120_ISSUE;
         } else if (stage == L"filters03023601") {
           result=FillOCP(target.hwnd,values)?L"ok":L"03023601-filter-controls-not-found:"+OCP_FILTER_ISSUE;
-        } else if (stage == L"filters021101") {
-          // Re-resolve the report after focus and allow the IE-mode document
-          // time to settle. Never fall back to the pre-focus HWND: Edge can
-          // switch tabs while the page is navigating, leaving that handle
-          // alive but with an empty accessibility tree.
-          // Do not reject a live Promax page just because its title/labels
-          // have not finished hydrating. The next call, Fill021101, performs
-          // the strict structural check (unique warehouse, deposit and area
-          // pairs, count row, checkbox states) before typing or clicking.
-          HWND refreshed = WaitFor021101Window(40, false);
-          if (!refreshed) {
-            result = L"JANELA_021101_NAO_ENCONTRADA:promax-surface-not-found-after-shortcut";
-          } else {
-            target.hwnd = refreshed;
-            HWND confirmed = WaitFor021101Window(10, false);
-            if (!confirmed || confirmed != target.hwnd || !HasPromaxDocumentSurface(target.hwnd)) {
-              result = L"JANELA_021101_NAO_ENCONTRADA:promax-surface-changed-after-shortcut";
-            } else {
-              result = Fill021101(target.hwnd, values) ? L"ok" :
-                  L"021101-filter-controls-not-found:" + COUNT021101_ISSUE;
-            }
-          }
         } else if(stage==L"generate030519"){
           result=GenerateABCSales(target.hwnd)?L"ok":L"030519-generate-button-not-found";
         } else if(stage==L"filters030519"){
@@ -3540,10 +2574,8 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           result=ClickNamedButton(target.hwnd,L"csv",false,true)?L"ok":L"030526-csv-not-found";
         } else if(stage==L"pdf030526"){
           result=ClickNamedButton(target.hwnd,L"pdf",false,true)?L"ok":L"030526-pdf-not-found";
-        } else if (stage == L"csv030519" || stage == L"csv" || stage == L"csv031120" || stage == L"csv031129" || stage == L"csv03023601" || stage == L"csv021101") {
+        } else if (stage == L"csv030519" || stage == L"csv" || stage == L"csv031120" || stage == L"csv031129" || stage == L"csv03023601") {
           result = ClickNamedButton(target.hwnd, L"csv", false, true) ? L"ok" : L"csv-not-found";
-        } else if (stage == L"pdf021101") {
-          result = ClickNamedButton(target.hwnd, L"pdf", false, true) ? L"ok" : L"pdf-not-found";
         } else result = L"unknown-stage";
       }
       CoUninitialize();

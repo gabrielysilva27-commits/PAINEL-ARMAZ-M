@@ -153,10 +153,9 @@ async function isConfigured(config, rootDir) {
   await retireManagedSession(config, rootDir);
   const probe = existingEdge.probe();
   // Keep calibration valid while the operator is on an authenticated
-  // Promax report. The 02.11.01 and stock-movement report windows are
-  // intentionally not counted as "homeWindows" by the native probe.
+  // Promax home or supported report window.
   const authenticatedPromaxSurface = probe.homeWindows > 0 ||
-      probe.reportWindows > 0 || probe.count021101Windows > 0;
+      probe.reportWindows > 0;
   if (process.platform === "win32" && probe.available && authenticatedPromaxSurface) {
     LAST_READINESS_ERROR = "";
     return true;
@@ -2153,130 +2152,6 @@ async function export030519(job, config, rootDir, validateCsv) {
   return target;
 }
 
-async function saveInventoryCountFormat(format, rootDir) {
-  const directory=path.join(rootDir,"downloads");
-  fs.mkdirSync(directory,{recursive:true});
-  const suffix=format==="csv"?".csv.inf":".pdf";
-  const target=path.join(directory,"021101_"+format+"_"+Date.now()+suffix);
-  const pattern=format==="csv"?/\.csv\.inf$|\.csv$/i:/\.pdf$/i;
-  const since=Date.now();
-  await existingEdge.act(format==="csv"?"csv021101":"pdf021101");
-  await sleep(900);
-
-  let saveStatus="automatic";
-  let keyboardStatus="not-used";
-  let enterAttempted=false;
-  let altSAttempted=false;
-  const tryKeyboardSave=async function(){
-    if(format==="csv"&&!enterAttempted){
-      enterAttempted=true;
-      try{
-        sendEnter();
-        keyboardStatus="enter-sent";
-        await sleep(500);
-        try{saveStatus=existingEdge.saveDialog(target);}
-        catch(error){
-          if(!/save-dialog-not-found/.test(String(error&&error.message||error)))throw error;
-        }
-      }catch(error){
-        keyboardStatus="enter-error";
-        saveStatus=String(error&&error.message||error).slice(0,90);
-      }
-    }
-    if(!altSAttempted){
-      altSAttempted=true;
-      try{
-        sendAltS();
-        keyboardStatus=keyboardStatus==="enter-sent"?"enter+alt-s-sent":"alt-s-sent";
-        await sleep(650);
-        try{saveStatus=existingEdge.saveDialog(target);}
-        catch(error){
-          if(!/save-dialog-not-found/.test(String(error&&error.message||error)))throw error;
-        }
-      }catch(error){
-        keyboardStatus=keyboardStatus==="enter-sent"?"enter+alt-s-error":"alt-s-error";
-        saveStatus=String(error&&error.message||error).slice(0,90);
-      }
-    }
-  };
-
-  try{
-    saveStatus=existingEdge.saveDialog(target);
-  }catch(error){
-    if(!/save-dialog-not-found/.test(String(error&&error.message||error)))throw error;
-    saveStatus="no-dialog";
-    // CSV downloads in Edge IE mode can require Enter followed by Alt+S.
-    // PDF downloads can require Alt+S or an explicit inline-viewer Save a copy.
-    await tryKeyboardSave();
-  }
-
-  let previous=null,stable=0,lastSaveProbe=Date.now();
-  const candidate=await waitUntil(async function(){
-    const direct=fs.existsSync(target)?{path:target,size:fs.statSync(target).size}:null;
-    const current=direct||newestCandidate(since,pattern);
-    if(!current){
-      if(Date.now()-lastSaveProbe>=10000){
-        lastSaveProbe=Date.now();
-        const saveAlreadyTriggered=[
-          "save-as-confirmed",
-          "download-bar-confirmed",
-          "download-accepted-no-save-as",
-          "pdf-viewer-save-triggered"
-        ].includes(saveStatus);
-        if(!saveAlreadyTriggered){
-          try{saveStatus=existingEdge.saveDialog(target);}
-          catch(error){
-            if(!/save-dialog-not-found/.test(String(error&&error.message||error)))throw error;
-            if((format==="csv"&&!enterAttempted)||!altSAttempted)await tryKeyboardSave();
-          }
-        }
-      }
-      return null;
-    }
-    if(current.size<50)return null;
-    stable=previous&&previous.path===current.path&&previous.size===current.size?stable+1:0;
-    previous=current;
-    return stable>=2?current:null;
-  },60000,700).catch(error=>{
-    if(!/Tempo esgotado/.test(String(error&&error.message||error)))throw error;
-    const recent=recentDownloadNames(since);
-    const partial=recent.filter(name=>/\.crdownload$|\.partial$|\.download$/i.test(name)).length;
-    throw new Error("021101_"+format.toUpperCase()+"_DOWNLOAD_TIMEOUT: "+saveStatus+
-      "; hotkey="+keyboardStatus+"; recent="+recent.length+"; partial="+partial);
-  });
-
-  if(candidate.path!==target)fs.copyFileSync(candidate.path,target);
-  if(!fs.statSync(target).isFile()||fs.statSync(target).size<50)
-    throw new Error("Arquivo "+format.toUpperCase()+" vazio.");
-  if(format==="pdf"){
-    if(fs.readFileSync(target).subarray(0,5).toString("ascii")!=="%PDF-")
-      throw new Error("O botão PDF não gerou PDF válido.");
-  }else if(/<html|<!doctype/i.test(fs.readFileSync(target).subarray(0,2000).toString("latin1"))){
-    throw new Error("O CSV retornou HTML em vez de dados.");
-  }
-  return target;
-}
-async function exportInventoryCount(job, config, rootDir) {
-  if(process.platform!=="win32"||!existingEdge.available())throw new Error("021101_EDGE_NATIVE_UNAVAILABLE");
-  const twoDigits=value=>String(value).padStart(2,"0");
-  const values={warehouse:String(job.warehouse||"1"),depositFrom:twoDigits(job.depositFrom||"6"),depositTo:twoDigits(job.depositTo||"6"),areaFrom:twoDigits(job.areaFrom||"1"),areaTo:twoDigits(job.areaTo||"1"),countId:String(job.countId||"6")};
-  for(const v of Object.values(values))if(!/^\d{1,4}$/.test(v))throw new Error("Filtro inválido para 02.11.01.");
-  async function action(stage,payload){for(let i=0;i<4;i++){try{return existingEdge.act(stage,payload);}catch(e){const message=String(e&&e.message||e);// A missing/ambiguous filter map is a deterministic diagnostic, not a transient
-      // condition. Do not repeat the full MSAA scan four times and leave the
-      // agent without heartbeats. Retry only while Edge is changing/focusing tabs.
-      const retryable=/window-not-foreground|JANELA_021101_NAO_ENCONTRADA|surface-not-ready|surface-changed/.test(message);if(i===3||!retryable)throw e;await sleep(stage==="filters021101"?1800:1000);}}}
-  // Promax reports run inside the main Edge window. Never send WM_CLOSE
-  // after an attempt: that closes the user's entire browser, not just the
-  // report. Leave the report/window open on both success and failure.
-  // Always enter through the visible Promax shortcut, then wait for the report.
-  await action("shortcut021101");
-  await sleep(1800);
-  await action("filters021101",values);
-  await sleep(1400);
-  const csvPath=await saveInventoryCountFormat("csv",rootDir);await sleep(500);
-  const pdfPath=await saveInventoryCountFormat("pdf",rootDir);
-  return{csvPath,pdfPath};
-}
 async function export020501(job, config, rootDir, validateCsv) {
   try {
     const file = await exportInNormalEdge(job, config, rootDir, validateCsv);
@@ -2526,4 +2401,4 @@ async function openCalibrationBrowser(config, rootDir) {
   }
 }
 
-module.exports = { isConfigured, readinessError, missingSelectors, openCalibrationBrowser, export020501, export031120, export03023601, export030519, export030526, export031129, exportInventoryCount, normalEdgeStatus: () => LAST_NORMAL_EDGE_STATUS };
+module.exports = { isConfigured, readinessError, missingSelectors, openCalibrationBrowser, export020501, export031120, export03023601, export030519, export030526, export031129, normalEdgeStatus: () => LAST_NORMAL_EDGE_STATUS };

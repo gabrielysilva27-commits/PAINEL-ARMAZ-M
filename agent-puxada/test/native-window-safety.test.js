@@ -26,7 +26,7 @@ assert.match(tabActivation, /UIA_SelectionItemPatternId/);
 assert.doesNotMatch(tabActivation, /ClickPoint|SendInput|Key\(/);
 
 const shortcutFinder = section("static ShortcutControls FindShortcutControls(HWND hwnd)", "static bool SetShortcutValue");
-assert.match(shortcutFinder, /Controls021101\(hwnd\)/);
+assert.match(shortcutFinder, /ControlsWithMsaa\(hwnd\)/);
 assert.match(shortcutFinder, /control\.legacyRole == ROLE_SYSTEM_PUSHBUTTON/);
 assert.match(shortcutFinder, /control\.legacyRole == ROLE_SYSTEM_TEXT/);
 assert.match(shortcutFinder, /r\.right-r\.left >= 8 && r\.right-r\.left <= 120/);
