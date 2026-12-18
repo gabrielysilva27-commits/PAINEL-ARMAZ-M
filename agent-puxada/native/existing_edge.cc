@@ -931,11 +931,61 @@ struct ShortcutControls {
   int fieldCount = 0, buttonCount = 0, matchCount = 0;
   int pointProbeCount = 0, pointButtonHits = 0, pointUniqueButtons = 0;
 };
+// ElementFromPoint may land on a text fragment or glyph inside the IE Mode
+// shortcut's OK button. Reuse the same Control View ancestor validation as the
+// invoker so a child fragment can resolve to its accessible PushButton parent.
+static bool IsShortcutPushButton(IUIAutomationElement* element);
+static bool GetShortcutPushButtonRect(IUIAutomation* automation,
+    IUIAutomationElement* element, RECT* rect) {
+  if (!automation || !element || !rect) return false;
+
+  IUIAutomationElement* buttonElement = nullptr;
+  if (IsShortcutPushButton(element)) {
+    buttonElement = element;
+    buttonElement->AddRef();
+  } else {
+    IUIAutomationTreeWalker* walker = nullptr;
+    if (SUCCEEDED(automation->get_ControlViewWalker(&walker)) && walker) {
+      IUIAutomationElement* current = element;
+      current->AddRef();
+      for (int depth = 1; depth <= 8; ++depth) {
+        IUIAutomationElement* parent = nullptr;
+        const HRESULT parentResult = walker->GetParentElement(current, &parent);
+        if (FAILED(parentResult) || !parent) {
+          if (parent) parent->Release();
+          break;
+        }
+        current->Release();
+        current = parent;
+        if (IsShortcutPushButton(current)) {
+          buttonElement = current;
+          current = nullptr;
+          break;
+        }
+      }
+      if (current) current->Release();
+      walker->Release();
+    }
+  }
+
+  bool found = false;
+  if (buttonElement) {
+    RECT bounds = {};
+    if (SUCCEEDED(buttonElement->get_CurrentBoundingRectangle(&bounds)) &&
+        bounds.right > bounds.left && bounds.bottom > bounds.top) {
+      *rect = bounds;
+      found = true;
+    }
+    buttonElement->Release();
+  }
+  return found;
+}
+
 // IE Mode can omit the shortcut's OK button from both FindAll and MSAA tree
 // enumeration. Probe only the narrow adjacent strip of an already-identified
-// edit field with ElementFromPoint; accept only a real UIA Button or MSAA
-// PushButton element whose accessible rectangle is aligned with that field.
-// This performs discovery only; invoking the validated control remains UIA/MSAA.
+// edit field with ElementFromPoint; if it lands on a nested text/glyph fragment,
+// validate and use its real UIA/MSAA PushButton ancestor. Discovery remains
+// read-only, and invoking the validated control remains UIA/MSAA.
 static void ProbeShortcutButtonBesideField(IUIAutomation* automation,
     const RECT& field, const RECT& window, std::vector<RECT>* buttons,
     ShortcutControls* result) {
@@ -960,22 +1010,11 @@ static void ProbeShortcutButtonBesideField(IUIAutomation* automation,
       if (FAILED(automation->ElementFromPoint(POINT{x, y}, &element)) || !element)
         continue;
 
-      CONTROLTYPEID type = 0;
-      const bool typeReadable = SUCCEEDED(element->get_CurrentControlType(&type));
-      LONG legacyRole = 0;
-      VARIANT roleValue;
-      VariantInit(&roleValue);
-      if (SUCCEEDED(element->GetCurrentPropertyValue(
-          UIA_LegacyIAccessibleRolePropertyId, &roleValue)) && roleValue.vt == VT_I4)
-        legacyRole = roleValue.lVal;
-      VariantClear(&roleValue);
-
-      const bool isButton = (typeReadable && type == UIA_ButtonControlTypeId) ||
-          legacyRole == ROLE_SYSTEM_PUSHBUTTON;
+      RECT rect = {};
+      const bool isButton = GetShortcutPushButtonRect(automation, element, &rect);
       if (isButton) {
         ++result->pointButtonHits;
-        RECT rect = {};
-        if (SUCCEEDED(element->get_CurrentBoundingRectangle(&rect)) &&
+        if (
             rect.right > rect.left && rect.bottom > rect.top &&
             rect.left >= field.right - 2 && rect.left - field.right <= 24 &&
             rect.right <= window.right + 8 && rect.bottom <= window.bottom &&

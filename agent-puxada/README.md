@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.269
+Versão do agente: 3.2.270
 
 ## Atualização automática
 
