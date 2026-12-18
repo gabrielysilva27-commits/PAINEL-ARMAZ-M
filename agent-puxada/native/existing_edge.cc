@@ -17,7 +17,7 @@
 // Read-only discovery of IE-mode document surfaces. No URL, page content,
 // cookie, credential, or window title is returned to JavaScript.
 struct Surface { bool promax; bool accessible; bool edgeWindow; };
-struct Scan { std::vector<Surface> surfaces; std::vector<std::wstring> layout; std::vector<std::wstring> windows; bool edgeWindow; int reportWindows; int homeWindows; int shortcutControls; int uiaElements; int csvControls; int visualizeControls; int countActivePromaxWindows; };
+struct Scan { std::vector<Surface> surfaces; std::vector<std::wstring> layout; std::vector<std::wstring> windows; bool edgeWindow; int reportWindows; int homeWindows; int shortcutControls; int uiaElements; int csvControls; int visualizeControls; };
 
 static std::wstring NormalizeProbeLabel(const std::wstring& value) {
   std::wstring out;
@@ -419,8 +419,6 @@ static BOOL CALLBACK VisitWindow(HWND hwnd, LPARAM state) {
     // The IE-mode document is the authoritative signal when Edge's tab title
     // is generic or its accessibility tree omits the tab item.
     if (titleLooksPromax || hasPromaxDocument) {
-      const bool foregroundPromax = GetAncestor(GetForegroundWindow(), GA_ROOT) == hwnd;
-      if (foregroundPromax) ++scan->countActivePromaxWindows;
       ProbeAccessibility(hwnd, scan, L"H" + std::to_wstring(scan->homeWindows));
     }
   }
@@ -476,7 +474,6 @@ static napi_value Probe(napi_env env, napi_callback_info info) {
   SetInt(env, out, "uiaElements", scan.uiaElements);
   SetInt(env, out, "csvControls", scan.csvControls);
   SetInt(env, out, "visualizeControls", scan.visualizeControls);
-  SetInt(env, out, "countActivePromaxWindows", scan.countActivePromaxWindows);
   SetLayout(env, out, scan);
   return out;
 }
@@ -1899,22 +1896,6 @@ static std::vector<VisibleControl> FieldsForReportKey(
   for (const auto& match : selected) result.push_back(match.field);
   return result;
 }
-// Compact geometry telemetry explains why the Area pair is rejected without
-// transmitting control names, field values, or arbitrary page text.
-struct AreaGeometryDebug {
-  size_t inputCandidates = 0;
-  size_t rows = 0;
-  size_t rowsWithBothColumns = 0;
-  size_t pairs = 0;
-  size_t ambiguousRows = 0;
-  int bestMargin = -1;
-};
-
-// Resolve the Area Initial/Final pair when the legacy MSHTML tree
-// exposes its labels as "Rua" but does not provide a reliable label-to-edit
-// association. The two fields must occupy the same two horizontal columns as
-// the already-resolved Deposit Initial/Final pair, on the immediately lower
-// input row. No arbitrary third/fourth edit is accepted.
 // Read-only visual confirmation for legacy IE controls whose labels are exposed
 // but whose radio/check state is absent from UI Automation. Never toggles them.
 struct OCPVisual {
@@ -2422,7 +2403,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
       if (FAILED(initialized)) { result = L"com-unavailable"; return; }
       SetProcessDPIAware();
-      const bool ocpStage=stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||stage==L"shortcut030526"||stage==L"filters030526"||stage==L"csv030526"||stage==L"pdf030526"||stage==L"shortcut031129"||stage==L"filters031129"||stage==L"csv031129"||countStage;
+      const bool ocpStage=stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||stage==L"shortcut030526"||stage==L"filters030526"||stage==L"csv030526"||stage==L"pdf030526"||stage==L"shortcut031129"||stage==L"filters031129"||stage==L"csv031129";
       if(ocpStage){MSG message={};PeekMessageW(&message,nullptr,0,0,PM_NOREMOVE);}
       if (stage == L"save") {
         result = SaveDialog(savePath);
@@ -2533,14 +2514,6 @@ static napi_value Act(napi_env env, napi_callback_info info) {
                 HWND teamRoster = nullptr;
                 EnumWindows(FindTeamRosterWindow, reinterpret_cast<LPARAM>(&teamRoster));
                 if (teamRoster) { result = L"ok"; break; }
-              } else {
-                  result = L"shortcut-no-report-window:visible=" +
-                      std::to_wstring(IsWindowVisible(candidate) ? 1 : 0) +
-                      L":minimized=" + std::to_wstring(IsIconic(candidate) ? 1 : 0) +
-                      L":enabled=" + std::to_wstring(IsWindowEnabled(candidate) ? 1 : 0) +
-                      L":foreground=" + std::to_wstring(HasForeground(candidate) ? 1 : 0);
-                }
-                break;
               } else {
                 TargetWindow report = { nullptr, false, -1 };
                 EnumWindows(FindTarget, reinterpret_cast<LPARAM>(&report));
