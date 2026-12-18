@@ -94,7 +94,8 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
   }
 
   TEAM_ROSTER_ISSUE = L"classification-general";
-  if (!SelectTeamRosterGeneral(*classification)) return false;
+  const VisibleControl classificationControl = *classification;
+  if (!SelectTeamRosterGeneral(classificationControl)) return false;
 
   Sleep(180);
   controls = Controls021101(hwnd);
@@ -112,12 +113,13 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
   if (!Fill031120Control(dates[1],values[1])) return false;
 
   TEAM_ROSTER_ISSUE = L"verify-values";
-  if (Normalize021101(Read031120Value(*classification))!=L"geral" ||
+  if (Normalize021101(Read031120Value(classificationControl))!=L"geral" ||
       Read031120Value(dates[0])!=values[0] ||
       Read031120Value(dates[1])!=values[1]) return false;
 
+  const auto finalControls = Controls021101(hwnd);
   const VisibleControl* visualize = nullptr;
-  for (const auto& c : Controls021101(hwnd)) {
+  for (const auto& c : finalControls) {
     if (!Is021101VisualizeAction(c)) continue;
     if (!visualize || c.rect.top > visualize->rect.top) visualize=&c;
   }

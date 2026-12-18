@@ -2471,6 +2471,7 @@ async function export031129(job, config, rootDir) {
   try { await action("csv031129"); }
   catch (error) { csvClickError = error; }
 
+  if (!csvClickError) await sleep(1200);
   let candidate = null;
   if (!csvClickError) {
     const dialogTarget = path.join(dir, "031129_equipe_" + reportDate.replace(/-/g, "") + ".csv");
