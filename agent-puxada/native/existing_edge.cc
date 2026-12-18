@@ -924,13 +924,7 @@ static bool Contains(const std::wstring& text, const wchar_t* fragment) {
 }
 
 // Forward declaration: report-form detection is used by the earlier shortcut flow.
-static bool IsVisualizeAction(const VisibleControl& c) {
-  if (NormalizeProbeLabel(c.name).find(L"visualizar") == std::wstring::npos) return false;
-  return c.type == UIA_ButtonControlTypeId ||
-      c.legacyRole == ROLE_SYSTEM_PUSHBUTTON ||
-      c.type == UIA_HyperlinkControlTypeId ||
-      c.legacyRole == ROLE_SYSTEM_LINK;
-}
+static bool IsVisualizeAction(const VisibleControl& c);
 struct ShortcutControls {
   RECT field = {}, ok = {};
   bool found = false;
