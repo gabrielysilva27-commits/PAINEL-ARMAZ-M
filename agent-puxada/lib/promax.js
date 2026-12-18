@@ -2420,6 +2420,96 @@ async function export030526(job, config, rootDir) {
   );
 }
 
+
+
+async function export031129(job, config, rootDir) {
+  if (process.platform !== "win32" || !existingEdge.probe().available) {
+    throw new Error("031129_EDGE_NATIVE_UNAVAILABLE");
+  }
+  const input = job && job.input && typeof job.input === "object" ? job.input : job;
+  const reportDate = String(input.report_date || input.date_from || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate) ||
+      String(input.date_to || reportDate) !== reportDate) {
+    throw new Error("031129_INVALID_REPORT_DATE");
+  }
+  const values = {
+    dateFrom: formatDate(reportDate),
+    dateTo: formatDate(reportDate)
+  };
+  const since = Date.now();
+
+  async function action(stage, payload) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { return existingEdge.act(stage, payload || {}); }
+      catch (error) {
+        const message = String(error && error.message || error);
+        if (attempt === 2 || !/window-not-foreground/.test(message)) throw error;
+        await sleep(900);
+      }
+    }
+  }
+
+  let formReady = false;
+  try {
+    await action("filters031129", values);
+    formReady = true;
+  } catch (error) {
+    const message = String(error && error.message || error);
+    if (!/window-not-found/.test(message)) throw error;
+  }
+  if (!formReady) {
+    await action("shortcut031129");
+    await sleep(1800);
+    await action("filters031129", values);
+  }
+
+  await sleep(1800);
+  const dir = path.join(rootDir, "downloads");
+  fs.mkdirSync(dir, { recursive: true });
+
+  let csvClickError = null;
+  try { await action("csv031129"); }
+  catch (error) { csvClickError = error; }
+
+  let candidate = null;
+  if (!csvClickError) {
+    const dialogTarget = path.join(dir, "031129_equipe_" + reportDate.replace(/-/g, "") + ".csv");
+    if (!newestCandidate(since, /\.inf$|\.csv$/i)) {
+      try { existingEdge.saveDialog(dialogTarget); }
+      catch (error) {
+        if (!/save-dialog-not-found/.test(String(error && error.message || error))) throw error;
+      }
+    }
+    let prior = null, stable = 0;
+    candidate = await waitUntil(async function () {
+      const current = fs.existsSync(dialogTarget)
+        ? { path: dialogTarget, size: fs.statSync(dialogTarget).size, mtimeMs: fs.statSync(dialogTarget).mtimeMs }
+        : newestCandidate(since, /\.inf$|\.csv$/i);
+      if (!current) return null;
+      stable = prior && prior.path === current.path && prior.size === current.size ? stable + 1 : 0;
+      prior = current;
+      return stable >= 2 ? current : null;
+    }, 35000, 700).catch(function () { return null; });
+  }
+
+  if (!candidate) {
+    throw new Error(
+      "031129_CSV_NOT_CAPTURED: a rotina foi visualizada, mas o CSV não foi localizado. " +
+      String(csvClickError && csvClickError.message || "Download não localizado.")
+    );
+  }
+
+  const raw = fs.readFileSync(candidate.path);
+  const head = raw.subarray(0, 3000).toString("latin1");
+  if (raw.length < 20 || /<html|<!doctype|<form/i.test(head)) {
+    throw new Error("031129_CSV_INVALID: o arquivo salvo está vazio ou contém HTML, não dados da Escala de Equipe.");
+  }
+  const target = path.join(dir, "031129_equipe_" + reportDate.replace(/-/g, "") + "_" + Date.now() + ".csv");
+  fs.writeFileSync(target, raw);
+  const lineCount = raw.toString("latin1").split(/\r?\n/).filter(Boolean).length;
+  return { path: target, format: "csv", report_date: reportDate, line_count: Math.max(0,lineCount-1) };
+}
+
 async function openCalibrationBrowser(config, rootDir) {
   await retireManagedSession(config, rootDir);
   const url = String(config.promax && config.promax.url || "https://imperio.promaxcloud.com.br").trim();
@@ -2435,4 +2525,4 @@ async function openCalibrationBrowser(config, rootDir) {
   }
 }
 
-module.exports = { isConfigured, readinessError, missingSelectors, openCalibrationBrowser, export020501, export031120, export03023601, export030519, export030526, exportInventoryCount, normalEdgeStatus: () => LAST_NORMAL_EDGE_STATUS };
+module.exports = { isConfigured, readinessError, missingSelectors, openCalibrationBrowser, export020501, export031120, export03023601, export030519, export030526, export031129, exportInventoryCount, normalEdgeStatus: () => LAST_NORMAL_EDGE_STATUS };

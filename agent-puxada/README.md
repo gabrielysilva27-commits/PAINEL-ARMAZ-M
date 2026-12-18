@@ -35,6 +35,12 @@ Ela usa o **IEDriver oficial do Selenium** para controlar o Microsoft Edge em **
 
 O agente mantém a sessão do Edge durante sua execução. O usuário deve manter o Promax autenticado no Edge do computador.
 
+## Rotinas Control Tower · Desmembramento de Vales
+
+A consulta **03.05.26 — Relatório de Vales** usa a data operacional fixada pela Control Tower. Após o recebimento do arquivo, a Control Tower agenda automaticamente a rotina complementar **03.11.29 — Escala de Equipe**, reutilizando exatamente a mesma data.
+
+A 03.11.29 seleciona **Classificação = Geral**, preenche Data inicial e final com a data de referência da tarefa, mantém os filtros amplos/default de Mapa, Placa e Região, aciona Visualizar e captura o CSV. As duas rotinas geram registros e arquivos separados no módulo Desmembramento de Vales. Uma falha na Escala de Equipe não remove o arquivo de vales já recebido.
+
 ## Download CSV
 
 O Promax gera arquivos com extensão `.csv.inf`. Apesar da extensão, o conteúdo é CSV separado por ponto e vírgula e codificado em Windows-1252.

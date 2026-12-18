@@ -51,6 +51,7 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Test-Path 'agent-puxada/native/vales_report.inc')) { throw 'Rotina nativa 03.05.26 ausente.' }
+          if (-not (Test-Path 'agent-puxada/native/team_roster_report.inc')) { throw 'Rotina nativa 03.11.29 ausente.' }
           npm exec --yes --package=node-gyp -- node-gyp rebuild --directory agent-puxada/native
           if (-not (Test-Path 'agent-puxada/native/build/Release/existing_edge.node')) { throw 'Sonda de janelas ausente.' }
           node -e "const r=require('./agent-puxada/native/build/Release/existing_edge.node').probe(); if (!Number.isInteger(r.promaxSurfaces)) process.exit(1)"

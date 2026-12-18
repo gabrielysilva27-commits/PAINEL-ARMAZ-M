@@ -293,7 +293,7 @@ async function main() {
     const jobId = towerJob && towerJob.id;
     if (!jobId) return;
     const input = towerJob.input && typeof towerJob.input === "object" ? towerJob.input : {};
-    if (input.routine_code !== "03.05.26") {
+    if (!["03.05.26","03.11.29"].includes(input.routine_code)) {
       await controlTowerApi.fail({ job_id:jobId, error:"Rotina não suportada por esta versão do agente." }).catch(()=>{});
       log("Control Tower: tarefa recusada por código de rotina não suportado.", true);
       return;
@@ -303,7 +303,7 @@ async function main() {
     if (desktopStatus !== "ready") {
       await controlTowerApi.defer({
         job_id:jobId,
-        reason:"Desktop bloqueado ou em uso; a rotina 03.05.26 aguarda o computador ficar livre."
+        reason:"Desktop bloqueado ou em uso; a rotina "+input.routine_code+" aguarda o computador ficar livre."
       });
       log("03.05.26 devolvida à fila: computador não está livre.");
       return;
@@ -317,7 +317,8 @@ async function main() {
           job_id:jobId,
           progress:{
             stage:"running",
-            message:"Executando relatório 03.05.26 no Promax.",
+            message:"Executando rotina "+input.routine_code+" no Promax.",
+            routine_code:input.routine_code,
             report_date:reportDate
           }
         }).catch(function(error) {
@@ -325,10 +326,14 @@ async function main() {
         });
       },30000);
 
-      log("Control Tower: iniciando 03.05.26 — Relatório de Vales ("+reportDate+").");
-      const result = await promax.export030526(towerJob,config,ROOT);
+      const routineCode = input.routine_code;
+      const routineName = routineCode === "03.05.26" ? "Relatório de Vales" : "Escala de Equipe";
+      log("Control Tower: iniciando "+routineCode+" — "+routineName+" ("+reportDate+").");
+      const result = routineCode === "03.05.26"
+        ? await promax.export030526(towerJob,config,ROOT)
+        : await promax.export031129(towerJob,config,ROOT);
       if (!result || !result.path || !fs.existsSync(result.path)) {
-        throw new Error("03.05.26 terminou sem arquivo de relatório.");
+        throw new Error(routineCode+" terminou sem arquivo de relatório.");
       }
 
       const fileName = path.basename(result.path);
@@ -346,9 +351,10 @@ async function main() {
         job_id:jobId,
         operational_date:reportDate,
         output:{
-          routine_code:"03.05.26",
-          routine_name:"Relatório de Vales",
+          routine_code:routineCode,
+          routine_name:routineName,
           report_date:reportDate,
+          classification:routineCode === "03.05.26" ? "Vale" : "Geral",
           format:extension,
           line_count:result.line_count || null,
           captured_at:new Date().toISOString(),
@@ -360,13 +366,13 @@ async function main() {
           content_type:contentType
         }]
       });
-      log("Control Tower: relatório 03.05.26 recebido ("+extension.toUpperCase()+"). O cruzamento de equipes não foi executado.");
+      log("Control Tower: relatório "+routineCode+" recebido ("+extension.toUpperCase()+").");
     } catch (error) {
       const message=error && error.message ? error.message : String(error);
       await controlTowerApi.fail({job_id:jobId,error:message}).catch(function(apiError){
         log("Falha ao registrar erro da Control Tower: "+(apiError.message||String(apiError)),true);
       });
-      log("Falha na rotina 03.05.26: "+message,true);
+      log("Falha na rotina "+input.routine_code+": "+message,true);
     } finally {
       if (heartbeatTimer) clearInterval(heartbeatTimer);
     }
