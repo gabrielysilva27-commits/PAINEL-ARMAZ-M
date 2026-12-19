@@ -145,6 +145,43 @@ static bool IsPrestacaoOptionLabel(
   return width>=4 && width<=700 && height>=4 && height<=90;
 }
 
+static bool FindPrestacaoLiberadosLabelAnchor(
+    const std::vector<VisibleControl>& controls,const RECT& window,
+    VisibleControl* chosen) {
+  if(!chosen) return false;
+  const int width=window.right-window.left;
+  const int height=window.bottom-window.top;
+  if(width<700 || height<500) return false;
+
+  int bestLabelScore=1000000;
+  bool found=false;
+  for(const auto& label:controls) {
+    if(!IsPrestacaoOptionLabel(label,L"liberados") ||
+       NormalizeReportLabel(label.name).find(L"liberados")==std::wstring::npos) continue;
+    if(label.rect.right<=label.rect.left || label.rect.bottom<=label.rect.top) continue;
+    const int centerY=(label.rect.top+label.rect.bottom)/2;
+    // The radio glyph is immediately to the left of the live "Liberados" caption.
+    const int centerX=label.rect.left-15;
+    if(centerX<window.left+7 || centerX>=window.right-7 ||
+       centerY<window.top+7 || centerY>=window.bottom-7) continue;
+    const double xRatio=static_cast<double>(centerX-window.left)/width;
+    const double yRatio=static_cast<double>(centerY-window.top)/height;
+    if(xRatio<0.03 || xRatio>0.35 || yRatio<0.35 || yRatio>0.85) continue;
+    const int score=static_cast<int>(std::abs(yRatio-0.6252)*10000.0+
+                                     std::abs(xRatio-0.1115)*1000.0);
+    if(score<bestLabelScore) {
+      bestLabelScore=score;
+      *chosen=VisibleControl{
+        UIA_RadioButtonControlTypeId,L"geometry:liberados-label",
+        {centerX-7,centerY-7,centerX+7,centerY+7},ROLE_SYSTEM_RADIOBUTTON
+      };
+      bestLabelScore=score;
+      found=true;
+    }
+  }
+  return found;
+}
+
 static bool FindPrestacaoOption(
     const std::vector<VisibleControl>& controls,const wchar_t* key,
     bool radio,const RECT& window,VisibleControl* chosen) {
@@ -177,43 +214,10 @@ static bool FindPrestacaoOption(
   }
   if(found) return true;
 
-  // This Promax screen can omit the radio node from UIA/MSAA while still
-  // exposing the adjacent "Liberados" text label. Anchor the click to that
-  // live label instead of assuming the window has the same size/position as
-  // the screenshot used when the original point was calibrated.
-  if(radio && std::wstring(key)==L"liberados") {
-    const int width=window.right-window.left;
-    const int height=window.bottom-window.top;
-    if(width>=700 && height>=500) {
-      VisibleControl anchored={};
-      bool foundLabel=false;
-      int bestLabelScore=1000000;
-      for(const auto& label:controls) {
-        if(!IsPrestacaoOptionLabel(label,key) ||
-           NormalizeReportLabel(label.name).find(key)==std::wstring::npos) continue;
-        if(label.rect.right<=label.rect.left || label.rect.bottom<=label.rect.top) continue;
-        const int centerY=(label.rect.top+label.rect.bottom)/2;
-        // In this Promax form the radio is immediately to the left of its text.
-        const int centerX=label.rect.left-15;
-        if(centerX<window.left+7 || centerX>=window.right-7 ||
-           centerY<window.top+7 || centerY>=window.bottom-7) continue;
-        const double xRatio=static_cast<double>(centerX-window.left)/width;
-        const double yRatio=static_cast<double>(centerY-window.top)/height;
-        if(xRatio<0.03 || xRatio>0.35 || yRatio<0.35 || yRatio>0.85) continue;
-        const int score=static_cast<int>(std::abs(yRatio-0.6252)*10000.0+
-                                         std::abs(xRatio-0.1115)*1000.0);
-        if(score<bestLabelScore) {
-          bestLabelScore=score;
-          anchored=VisibleControl{
-            UIA_RadioButtonControlTypeId,L"geometry:liberados-label",
-            {centerX-7,centerY-7,centerX+7,centerY+7},ROLE_SYSTEM_RADIOBUTTON
-          };
-          foundLabel=true;
-        }
-      }
-      if(foundLabel) { *chosen=anchored; return true; }
-    }
-  }
+  // Prefer a live caption-anchored point whenever Promax exposes the label
+  // but its radio node is absent or cannot be invoked through UI Automation.
+  if(radio && std::wstring(key)==L"liberados" &&
+     FindPrestacaoLiberadosLabelAnchor(controls,window,chosen)) return true;
 
   // If the accessibility tree omits both the option and its text label,
   // retain the screenshot-verified point as the final fallback.
@@ -374,28 +378,55 @@ static bool SetPrestacaoOption(
     PRESTACAO_CONTAS_ISSUE=L"option-not-found:"+std::wstring(label);
     return false;
   }
+
+  const bool liberadosRadio=radio && std::wstring(label)==L"liberados";
+  const bool geometryLiberados=liberadosRadio &&
+      control.name.find(L"geometry:liberados")==0;
+  if(geometryLiberados) {
+    // Synthetic geometry controls have no UIA element to invoke. Always use
+    // the pixel-verified click path, preferring the current caption position
+    // over the old fixed window-relative coordinate.
+    VisibleControl pixelControl=control;
+    VisibleControl labelAnchor={};
+    if(FindPrestacaoLiberadosLabelAnchor(controls,window,&labelAnchor))
+      pixelControl=labelAnchor;
+    PRESTACAO_CONTAS_ISSUE=L"option-pixel:"+std::wstring(label)+
+        L":source="+control.name;
+    return SetPrestacaoRadioByPixel(pixelControl,selected);
+  }
+
   const bool geometricFallback=control.name.find(L"geometry:")==0;
   if(geometricFallback && !radio) {
     PRESTACAO_CONTAS_ISSUE=L"option-pixel:"+std::wstring(label);
     return SetPrestacaoCheckByPixel(control,selected);
   }
+
   PRESTACAO_CONTAS_ISSUE=L"option-set:"+std::wstring(label);
   const bool setOk=SelectOCPOption(hwnd,control,selected);
   bool actual=false;
   const bool readOk=ReadOCPOptionState(hwnd,control,&actual);
-  const bool geometryLiberados=radio &&
-      (control.name==L"geometry:liberados" ||
-       control.name==L"geometry:liberados-label");
-  if(geometryLiberados && (!setOk || !readOk || actual!=selected)) {
-    PRESTACAO_CONTAS_ISSUE=L"option-pixel-verify:"+std::wstring(label);
-    return SetPrestacaoRadioByPixel(control,selected);
+
+  // On this legacy Promax screen a radio can be enumerated as an accessibility
+  // node but its SelectionItem/LegacyIAccessible patterns are not invokable.
+  // If that happens, retry only the same identified "Liberados" control using
+  // the on-screen caption anchor and verify the actual radio pixels.
+  if(liberadosRadio && (!setOk || !readOk || actual!=selected)) {
+    VisibleControl pixelControl=control;
+    VisibleControl labelAnchor={};
+    if(FindPrestacaoLiberadosLabelAnchor(controls,window,&labelAnchor))
+      pixelControl=labelAnchor;
+    PRESTACAO_CONTAS_ISSUE=L"option-pixel-verify:"+std::wstring(label)+
+        L":source="+control.name;
+    return SetPrestacaoRadioByPixel(pixelControl,selected);
   }
   if(!setOk) {
-    PRESTACAO_CONTAS_ISSUE=L"option-set-failed:"+std::wstring(label);
+    PRESTACAO_CONTAS_ISSUE=L"option-set-failed:"+std::wstring(label)+
+        L":control="+control.name;
     return false;
   }
   if(!readOk || actual!=selected) {
-    PRESTACAO_CONTAS_ISSUE=L"option-verify-failed:"+std::wstring(label);
+    PRESTACAO_CONTAS_ISSUE=L"option-verify-failed:"+std::wstring(label)+
+        L":control="+control.name;
     return false;
   }
   return true;
