@@ -518,6 +518,17 @@ static BOOL CALLBACK FindTarget(HWND hwnd, LPARAM raw) {
       hasPromaxTab || hasPromaxDocument;
   if (!match || automated) return TRUE;
 
+  // A failed Control Tower report can remain open in the foreground. It is
+  // still a valid Promax document, but it is not the home page and must never
+  // be used as the target for a new Atalho lookup.
+  const std::wstring normalizedTitle = NormalizeProbeLabel(title);
+  const bool controlTowerReportWindow =
+      normalizedTitle.find(L"relatoriodevales") != std::wstring::npos ||
+      normalizedTitle.find(L"030526") != std::wstring::npos ||
+      normalizedTitle.find(L"escaladeequipe") != std::wstring::npos ||
+      normalizedTitle.find(L"031129") != std::wstring::npos;
+  if (target->home && controlTowerReportWindow) return TRUE;
+
   // A second Edge window can also contain a Promax tab (including an old
   // automation window). Prefer the window the operator is actually using;
   // tab count alone selected the wrong background window on the ADM PC.

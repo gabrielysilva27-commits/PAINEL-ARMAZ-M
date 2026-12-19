@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.272
+Versão do agente: 3.2.273
 
 ## Atualização automática
 
@@ -126,3 +126,8 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 
 - As datas da Escala de Equipe são lidas e preenchidas por meio do elemento UIA/MSAA editável ascendente, não apenas do fragmento retornado pelo ponto central.
 - A rotina registra a etapa específica que falhou ao preencher ou confirmar Data inicial/Data final, para evitar um erro genérico sem evidência.
+
+
+## Correções da versão 3.2.273
+
+- Ao procurar atalhos, o agente ignora janelas de relatório 03.05.26 e 03.11.29 que tenham permanecido abertas após uma falha, evitando confundir a página de relatório com a tela inicial do Promax.

@@ -110,6 +110,12 @@ assert.doesNotMatch(shortcutFlow, /ClickPoint|SendInput|Key\(/);
 const act = section("static napi_value Act(", "static napi_value Init(");
 assert.doesNotMatch(act, /target\.candidates/);
 
+const homeTarget = section("static BOOL CALLBACK FindTarget", "static bool Key");
+assert.match(homeTarget, /NormalizeProbeLabel\(title\)/);
+assert.match(homeTarget, /relatoriodevales/);
+assert.match(homeTarget, /escaladeequipe/);
+assert.match(homeTarget, /target->home && controlTowerReportWindow/);
+
 assert.match(source, /shortcut-no-report-window:visible=/);
 assert.match(source, /:minimized=/);
 
