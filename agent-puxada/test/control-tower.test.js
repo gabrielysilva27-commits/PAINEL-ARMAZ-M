@@ -12,13 +12,25 @@ async function run() {
       const data = action === "agent_poll"
         ? { job: { id: "job-1", job_type: "vale-splitting", status: "running" } }
         : action === "agent_upload_prepare"
-          ? { path: "agent-jobs/job-1/file.csv", signed_url: "https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/upload/sign/torre-logistica/file.csv?token=test", content_type: "text/csv" }
-          : { ok: true, node: { id: "node-test", slot_code: "ADM" } };
+          ? { path: "agent-jobs/job-1/file.pdf", signed_url: "https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/upload/sign/torre-logistica/file.pdf?token=test", content_type: "application/pdf" }
+          : action === "agent_pcf_sources"
+            ? { sources: {
+                vales: { signed_url: "https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/sign/torre-logistica/vales.csv?token=test" },
+                team: { signed_url: "https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/sign/torre-logistica/team.csv?token=test" },
+                prestacao: { signed_url: "https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/sign/torre-logistica/prestacao.csv?token=test" }
+              } }
+            : action === "agent_pcf_register"
+              ? { documents: [{ id: "doc-1", file_name: "PCF_531058_2110.pdf" }] }
+              : { ok: true, node: { id: "node-test", slot_code: "ADM" } };
       return { ok: true, status: 200, json: async () => data };
     }
-    assert.equal(url.startsWith("https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/upload/sign/"), true);
-    assert.equal(options.method, "PUT");
-    return { ok: true, status: 200, text: async () => "" };
+    if (url.startsWith("https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/upload/sign/")) {
+      assert.equal(options.method, "PUT");
+      return { ok: true, status: 200, text: async () => "" };
+    }
+    assert.equal(url.startsWith("https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/sign/"), true);
+    assert.equal(options.method, "GET");
+    return { ok: true, status: 200, arrayBuffer: async () => Buffer.from("source bytes") };
   });
 
   const ping = await client.ping({ hostname: "PC-TEST", capabilities: ["VALES_REPORT_030526"] });
@@ -26,8 +38,15 @@ async function run() {
   const task = await client.poll();
   assert.equal(task.job.id, "job-1");
   await client.heartbeat({ job_id: "job-1", progress: { stage: "running" } });
-  const signed = await client.prepareUpload({ job_id: "job-1", file_name: "vales.csv", content_type: "text/csv" });
-  await client.uploadSigned(signed, Buffer.from("coluna;valor\nvale;1", "utf8"));
+  const signed = await client.prepareUpload({ job_id: "job-1", file_name: "PCF.pdf", content_type: "application/pdf" });
+  await client.uploadSigned(signed, Buffer.from("%PDF-1.4", "utf8"));
+  const sources = await client.preparePcfSources({ job_id: "job-1" });
+  const downloaded = await client.downloadSigned(sources.sources.vales.signed_url);
+  assert.equal(downloaded.toString("utf8"), "source bytes");
+  const registered = await client.registerPcfDocuments({ job_id: "job-1", documents: [] });
+  assert.equal(registered.documents[0].id, "doc-1");
+  await client.updatePcfDocument({ job_id: "job-1", document_id: "doc-1", status: "printing" });
+  await client.finishPcfJob({ job_id: "job-1", printer: "Printer 1", output: {} });
   await client.complete({ job_id: "job-1", files: [] });
   await client.defer({ job_id: "job-1", reason: "teste" });
   await client.fail({ job_id: "job-1", error: "teste" });
@@ -37,7 +56,7 @@ async function run() {
   assert.equal(JSON.parse(requests[1].options.body).action, "agent_poll");
   assert.equal(JSON.parse(requests[2].options.body).action, "agent_heartbeat");
   assert.equal(requests[3].options.headers["x-agent-token"], "pa_test_token_for_local_test_000000");
-  assert.equal(requests.filter(x => x.url === DEFAULT_ENDPOINT).length, 7);
+  assert.equal(requests.filter(x => x.url === DEFAULT_ENDPOINT).length, 11);
 
   const failingClient = new ControlTowerApi("pa_test_token_for_local_test_000000", async () => ({
     ok: false,
@@ -50,9 +69,10 @@ async function run() {
     ok: true, status: 200, json: async () => ({})
   }));
   await assert.rejects(
-    () => badUrlClient.uploadSigned({ signed_url: "https://example.com/file", content_type: "text/csv" }, Buffer.from("x")),
+    () => badUrlClient.uploadSigned({ signed_url: "https://example.com/file", content_type: "application/pdf" }, Buffer.from("x")),
     /URL assinada/
   );
+  await assert.rejects(() => badUrlClient.downloadSigned("https://example.com/file"), /URL assinada/);
 
   console.log("Ponte de presença, fila e upload da Control Tower: OK");
 }
