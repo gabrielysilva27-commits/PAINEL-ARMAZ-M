@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.276
+Versão do agente: 3.2.277
 
 ## Atualização automática
 
@@ -152,3 +152,10 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 - Corrige a validação ISO da data da rotina 03.03.22.
 - Corrige os padrões de identificação dos arquivos PCF/CSV/PDF e a separação de linhas CSV, evitando escapes duplicados.
 - Preserva os filtros e as seleções exatas homologadas para a tela Rel. de Prestação de Contas.
+
+
+## Correções da versão 3.2.277
+
+- A detecção da janela 03.03.22 reconhece o título real do Promax, que exibe "Rel. de Prestação de Contas" (abreviado com ponto), além da forma extensa e do código.
+- A identificação da janela também aceita IEFrame, quando o modo do navegador expõe esse tipo de janela.
+- A exclusão de janelas de relatório da busca da página inicial e o detector de janelas de download reconhecem a mesma abreviação.

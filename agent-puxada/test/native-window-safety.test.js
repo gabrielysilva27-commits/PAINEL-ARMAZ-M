@@ -180,3 +180,9 @@ assert.ok(prestacaoJs.includes(String.raw`/\.pdf$/i`));
 assert.ok(prestacaoJs.includes(String.raw`.split(/\r?\n/)`));
 assert.ok(!prestacaoJs.includes(String.raw`/^\\d{4}`));
 assert.ok(!prestacaoJs.includes(String.raw`/\\.pcf`));
+
+
+assert.match(prestacaoSource, /rel\\.deprestacaodecontas/);
+assert.match(homeTarget, /rel\\.deprestacaodecontas/);
+assert.match(downloadWindows, /rel\\.deprestacaodecontas/);
+assert.match(prestacaoSource, /windowClass != L"IEFrame"/);

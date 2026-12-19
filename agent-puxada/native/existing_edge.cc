@@ -528,6 +528,7 @@ static BOOL CALLBACK FindTarget(HWND hwnd, LPARAM raw) {
       normalizedTitle.find(L"escaladeequipe") != std::wstring::npos ||
       normalizedTitle.find(L"031129") != std::wstring::npos ||
       normalizedTitle.find(L"reldeprestacaodecontas") != std::wstring::npos ||
+      normalizedTitle.find(L"rel.deprestacaodecontas") != std::wstring::npos ||
       normalizedTitle.find(L"030322") != std::wstring::npos;
   if (target->home && controlTowerReportWindow) return TRUE;
 
@@ -2426,6 +2427,7 @@ static BOOL CALLBACK FindReportForDownload(HWND hwnd, LPARAM raw) {
       normalized.find(L"escaladeequipe") != std::wstring::npos ||
       normalized.find(L"031129") != std::wstring::npos ||
       normalized.find(L"reldeprestacaodecontas") != std::wstring::npos ||
+      normalized.find(L"rel.deprestacaodecontas") != std::wstring::npos ||
       normalized.find(L"030322") != std::wstring::npos ||
       name.find(L".csv") != std::wstring::npos ||
       name.find(L".pdf") != std::wstring::npos)

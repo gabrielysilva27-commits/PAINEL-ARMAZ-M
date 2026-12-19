@@ -1,10 +1,15 @@
 // 03.03.22 - Relatório de Prestação de Contas.
 static BOOL CALLBACK FindPrestacaoContasWindow(HWND hwnd, LPARAM raw) {
-  if (!IsWindowVisible(hwnd) || ClassName(hwnd) != L"Chrome_WidgetWin_1") return TRUE;
+  const std::wstring windowClass = ClassName(hwnd);
+  if (!IsWindowVisible(hwnd) ||
+      (windowClass != L"Chrome_WidgetWin_1" && windowClass != L"IEFrame")) return TRUE;
   wchar_t title[512] = {};
   GetWindowTextW(hwnd, title, 512);
   const std::wstring name = NormalizeReportLabel(title);
+  // Promax title bar shortens "Relatório" to "Rel." on this screen.
+  // NormalizeReportLabel removes spaces but intentionally preserves the dot.
   if (name.find(L"reldeprestacaodecontas") == std::wstring::npos &&
+      name.find(L"rel.deprestacaodecontas") == std::wstring::npos &&
       name.find(L"030322") == std::wstring::npos) return TRUE;
   HWND* chosen = reinterpret_cast<HWND*>(raw);
   if (!*chosen || HasForeground(hwnd) ||
