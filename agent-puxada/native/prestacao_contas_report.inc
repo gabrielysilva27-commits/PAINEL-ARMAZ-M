@@ -239,10 +239,10 @@ static bool FillPrestacaoContas(HWND hwnd,const std::wstring* values) {
   // Select only the requested controls. The labels are checked independently;
   // a similarly positioned option from another group is never substituted.
   if(!SetPrestacaoOption(hwnd,controls,L"liberados",true,true,window)) return false;
-  if(!SetPrestacaoOption(hwnd,controls,L"listadescartavel",false,false)) return false;
-  if(!SetPrestacaoOption(hwnd,controls,L"listaprodutos",false,true)) return false;
-  if(!SetPrestacaoOption(hwnd,controls,L"somenteresumo",false,false)) return false;
-  if(!SetPrestacaoOption(hwnd,controls,L"mapasatualizados",false,true)) return false;
+  if(!SetPrestacaoOption(hwnd,controls,L"listadescartavel",false,false,window)) return false;
+  if(!SetPrestacaoOption(hwnd,controls,L"listaprodutos",false,true,window)) return false;
+  if(!SetPrestacaoOption(hwnd,controls,L"somenteresumo",false,false,window)) return false;
+  if(!SetPrestacaoOption(hwnd,controls,L"mapasatualizados",false,true,window)) return false;
 
   auto locatePair=[&](const wchar_t* key,std::vector<VisibleControl>* pair) {
     const auto fresh=ControlsWithMsaa(hwnd);

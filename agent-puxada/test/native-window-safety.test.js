@@ -199,3 +199,8 @@ assert.match(prestacaoSource, /option==L"somenteresumo".*yRatio=0\.618/s);
 assert.match(prestacaoSource, /option==L"mapasatualizados".*yRatio=0\.659/s);
 assert.match(prestacaoSource, /ReadOCPOptionState\(hwnd,control,&actual\)/);
 assert.match(source, /stage == L"shortcut030322"\) \? 12 : 1/);
+
+assert.match(prestacaoSource, /SetPrestacaoOption\(hwnd,controls,L"listadescartavel",false,false,window\)/);
+assert.match(prestacaoSource, /SetPrestacaoOption\(hwnd,controls,L"listaprodutos",false,true,window\)/);
+assert.match(prestacaoSource, /SetPrestacaoOption\(hwnd,controls,L"somenteresumo",false,false,window\)/);
+assert.match(prestacaoSource, /SetPrestacaoOption\(hwnd,controls,L"mapasatualizados",false,true,window\)/);
