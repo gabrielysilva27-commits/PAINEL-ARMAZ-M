@@ -193,7 +193,8 @@ static bool FindPrestacaoOption(
   return true;
 }
 
-static bool ReadPrestacaoRadioPixel(const VisibleControl& control,bool* selected) {
+static bool ReadPrestacaoRadioPixel(
+    const VisibleControl& control,bool* selected,int* darkCount=nullptr,int* validCount=nullptr) {
   if(!selected) return false;
   const int centerX=(control.rect.left+control.rect.right)/2;
   const int centerY=(control.rect.top+control.rect.bottom)/2;
@@ -207,6 +208,8 @@ static bool ReadPrestacaoRadioPixel(const VisibleControl& control,bool* selected
     if(GetRValue(color)<150 && GetGValue(color)<150 && GetBValue(color)<150) ++dark;
   }
   ReleaseDC(nullptr,screen);
+  if(darkCount) *darkCount=dark;
+  if(validCount) *validCount=valid;
   if(valid<20) return false;
   *selected=dark>=9;
   return true;
@@ -214,8 +217,10 @@ static bool ReadPrestacaoRadioPixel(const VisibleControl& control,bool* selected
 
 static bool SetPrestacaoRadioByPixel(const VisibleControl& control,bool selected) {
   bool actual=false;
-  if(!ReadPrestacaoRadioPixel(control,&actual)) {
-    PRESTACAO_CONTAS_ISSUE=L"radio-pixel-read";
+  int beforeDark=0,beforeValid=0,afterDark=0,afterValid=0;
+  if(!ReadPrestacaoRadioPixel(control,&actual,&beforeDark,&beforeValid)) {
+    PRESTACAO_CONTAS_ISSUE=L"radio-pixel-read:dark="+std::to_wstring(beforeDark)+
+        L":valid="+std::to_wstring(beforeValid);
     return false;
   }
   for(int attempt=0;attempt<2 && actual!=selected;++attempt) {
@@ -224,13 +229,18 @@ static bool SetPrestacaoRadioByPixel(const VisibleControl& control,bool selected
       return false;
     }
     Sleep(220);
-    if(!ReadPrestacaoRadioPixel(control,&actual)) {
-      PRESTACAO_CONTAS_ISSUE=L"radio-pixel-verify-read";
+    if(!ReadPrestacaoRadioPixel(control,&actual,&afterDark,&afterValid)) {
+      PRESTACAO_CONTAS_ISSUE=L"radio-pixel-verify-read:dark="+std::to_wstring(afterDark)+
+          L":valid="+std::to_wstring(afterValid);
       return false;
     }
   }
   if(actual!=selected) {
-    PRESTACAO_CONTAS_ISSUE=L"radio-pixel-verify-failed";
+    PRESTACAO_CONTAS_ISSUE=L"radio-pixel-verify-failed:before-dark="+
+        std::to_wstring(beforeDark)+L":after-dark="+std::to_wstring(afterDark)+
+        L":valid="+std::to_wstring(afterValid)+
+        L":center="+std::to_wstring((control.rect.left+control.rect.right)/2)+L","+
+        std::to_wstring((control.rect.top+control.rect.bottom)/2);
     return false;
   }
   return true;

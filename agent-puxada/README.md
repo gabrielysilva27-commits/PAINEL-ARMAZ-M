@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.279
+Versão do agente: 3.2.280
 
 ## Atualização automática
 
@@ -172,3 +172,9 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 
 - Adiciona leitura visual local do ponto central do rádio **Liberados** como alternativa quando o Promax não fornece o estado do controle por UIA/MSAA.
 - O agente só considera o rádio marcado após confirmar o ponto escuro no centro; se estiver desmarcado, clica e confirma novamente antes de prosseguir.
+
+
+## Correções da versão 3.2.280
+
+- Acrescenta diagnóstico ao fallback visual de Mapas Liberados: contagem de pixels escuros antes/depois, quantidade de amostras válidas e coordenada central usada.
+- Não altera a seleção se o estado não puder ser lido e confirmado; o erro passa a permitir distinguir deslocamento de clique e critério de leitura.

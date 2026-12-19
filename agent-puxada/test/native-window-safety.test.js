@@ -210,3 +210,7 @@ assert.match(prestacaoSource, /GetPixel\(screen,centerX\+dx,centerY\+dy\)/);
 assert.match(prestacaoSource, /dark>=9/);
 assert.match(prestacaoSource, /SetPrestacaoRadioByPixel\(control,selected\)/);
 assert.match(prestacaoSource, /geometryLiberados/);
+
+assert.match(prestacaoSource, /radio-pixel-verify-failed:before-dark=/);
+assert.match(prestacaoSource, /after-dark=/);
+assert.match(prestacaoSource, /center=/);
