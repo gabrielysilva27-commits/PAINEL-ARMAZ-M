@@ -76,7 +76,7 @@ static std::vector<VisibleControl> FindPrestacaoPair(
       if(std::abs(y1-y2)>8 || gap<0 || gap>32) continue;
       const int score=std::abs(y1-labelY)*100+
           std::abs(y2-labelY)*100+std::abs(gap-9)+
-          std::max(0,row[i].rect.left-label.rect.right);
+          std::max(0,static_cast<int>(row[i].rect.left-label.rect.right));
       pairs.push_back({score,row[i],row[j]});
     }
   }
