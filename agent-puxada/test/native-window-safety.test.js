@@ -219,10 +219,10 @@ assert.match(prestacaoSource, /geometryLiberados/);
 assert.match(prestacaoSource, /geometry:liberados-label/);
 assert.match(prestacaoSource, /label\.rect\.left-15/);
 assert.match(prestacaoSource, /IsPrestacaoOptionLabel/);
-assert.match(prestacaoSource, /IsPrestacaoOptionLabel\\(label,key\\)/);
-assert.match(prestacaoSource, /ROLE_SYSTEM_TEXT/);
-assert.match(prestacaoSource, /geometry:liberados-static-fallback/);
-assert.match(prestacaoSource, /L":control="+control\\.name/);
+assert.ok(prestacaoSource.includes("IsPrestacaoOptionLabel(label,key)"));
+assert.ok(prestacaoSource.includes("ROLE_SYSTEM_TEXT"));
+assert.ok(prestacaoSource.includes("geometry:liberados-static-fallback"));
+assert.ok(prestacaoSource.includes('L":control="+control.name'));
 assert.match(prestacaoSource, /std::abs\\(yRatio-0\\.6252\\)/);
 
 assert.match(prestacaoSource, /radio-pixel-verify-failed:before-dark=/);
