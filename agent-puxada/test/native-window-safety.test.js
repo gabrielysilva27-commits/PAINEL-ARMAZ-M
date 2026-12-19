@@ -51,8 +51,8 @@ assert.match(downloadWindows, /relatoriodevales/);
 assert.match(downloadWindows, /030526/);
 assert.match(downloadWindows, /escaladeequipe/);
 assert.match(downloadWindows, /031129/);
-assert.match(downloadWindows, /name.find\(L"\\.csv"\)/);
-assert.match(downloadWindows, /name.find\(L"\\.pdf"\)/);
+assert.ok(downloadWindows.includes('name.find(L".csv")'));
+assert.ok(downloadWindows.includes('name.find(L".pdf")'));
 
 const saveDialog = section("static std::wstring SaveDialog", "static napi_value Act");
 assert.match(saveDialog, /EnumWindows\(FindReportForDownload/);
