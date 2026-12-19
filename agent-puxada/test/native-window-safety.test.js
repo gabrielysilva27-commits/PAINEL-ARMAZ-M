@@ -168,3 +168,15 @@ assert.match(downloadWindows, /030322/);
 
 assert.match(prestacaoSource, /std::max\(0,static_cast<int>\(gap\)\)/);
 assert.match(prestacaoSource, /std::max\(0,static_cast<int>\(row\[i\]\.rect\.left-label\.rect\.right\)\)/);
+
+const prestacaoJs = promaxSource.slice(
+  promaxSource.indexOf("async function export030322"),
+  promaxSource.indexOf("async function export031129")
+);
+assert.ok(prestacaoJs.includes(String.raw`/^\d{4}-\d{2}-\d{2}$/`));
+assert.ok(prestacaoJs.includes(String.raw`/\.pcf$|\.inf$/i`));
+assert.ok(prestacaoJs.includes(String.raw`/\.csv$|\.inf$/i`));
+assert.ok(prestacaoJs.includes(String.raw`/\.pdf$/i`));
+assert.ok(prestacaoJs.includes(String.raw`.split(/\r?\n/)`));
+assert.ok(!prestacaoJs.includes(String.raw`/^\\d{4}`));
+assert.ok(!prestacaoJs.includes(String.raw`/\\.pcf`));

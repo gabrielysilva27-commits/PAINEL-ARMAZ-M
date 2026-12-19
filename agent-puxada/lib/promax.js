@@ -2305,7 +2305,7 @@ async function export030322(job, config, rootDir) {
   }
   const input = job && job.input && typeof job.input === "object" ? job.input : job;
   const reportDate = String(input.report_date || input.date_from || "");
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(reportDate) ||
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate) ||
       String(input.date_to || reportDate) !== reportDate) {
     throw new Error("030322_INVALID_REPORT_DATE");
   }
@@ -2346,9 +2346,9 @@ async function export030322(job, config, rootDir) {
   const dir=path.join(rootDir,"downloads");
   fs.mkdirSync(dir,{recursive:true});
   const formats=[
-    {stage:"pcf030322",format:"pcf",regex:/\\.pcf$|\\.inf$/i},
-    {stage:"csv030322",format:"csv",regex:/\\.csv$|\\.inf$/i},
-    {stage:"pdf030322",format:"pdf",regex:/\\.pdf$/i}
+    {stage:"pcf030322",format:"pcf",regex:/\.pcf$|\.inf$/i},
+    {stage:"csv030322",format:"csv",regex:/\.csv$|\.inf$/i},
+    {stage:"pdf030322",format:"pdf",regex:/\.pdf$/i}
   ];
   const errors=[];
   for(const item of formats) {
@@ -2392,7 +2392,7 @@ async function export030322(job, config, rootDir) {
     const target=path.join(dir,"030322_prestacao_"+reportDate.replace(/-/g,"")+"_"+Date.now()+"."+extension);
     fs.copyFileSync(candidate.path,target);
     const lineCount=item.format==="csv"
-      ? Math.max(0,raw.toString("latin1").split(/\\r?\\n/).filter(Boolean).length-1)
+      ? Math.max(0,raw.toString("latin1").split(/\r?\n/).filter(Boolean).length-1)
       : null;
     return {
       path:target,format:item.format,report_date:reportDate,line_count:lineCount,

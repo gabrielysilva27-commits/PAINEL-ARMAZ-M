@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.275
+Versão do agente: 3.2.276
 
 ## Atualização automática
 
@@ -145,3 +145,10 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 - Configura Mapa 0–999999, Caixa 0–99999 e a data operacional.
 - Seleciona e verifica Mapas Liberados; Lista Descartável desmarcada; Lista Produtos marcada; Somente Resumo desmarcado; Mapas Atualizados marcado.
 - Tenta capturar o formato PCF primeiro, com CSV/PDF como alternativas, sem marcar a tarefa como concluída antes do arquivo ser salvo e enviado.
+
+
+## Correções da versão 3.2.276
+
+- Corrige a validação ISO da data da rotina 03.03.22.
+- Corrige os padrões de identificação dos arquivos PCF/CSV/PDF e a separação de linhas CSV, evitando escapes duplicados.
+- Preserva os filtros e as seleções exatas homologadas para a tela Rel. de Prestação de Contas.
