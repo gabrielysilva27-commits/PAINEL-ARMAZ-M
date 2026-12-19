@@ -2302,6 +2302,162 @@ static BOOL CALLBACK FindSaveWindow(HWND hwnd, LPARAM raw) {
   return TRUE;
 }
 
+
+static bool SelectSaveAsFileType(HWND hwnd, const std::wstring& target) {
+  const size_t dot = target.find_last_of(L'.');
+  if (dot == std::wstring::npos) return false;
+  std::wstring extension = target.substr(dot + 1);
+  std::transform(extension.begin(), extension.end(), extension.begin(), towlower);
+  if (extension != L"csv" && extension != L"pdf") return false;
+
+  IUIAutomation* automation = nullptr;
+  IUIAutomationElement* root = nullptr;
+  IUIAutomationCondition* condition = nullptr;
+  IUIAutomationElementArray* elements = nullptr;
+  IUIAutomationElement* firstCombo = nullptr;
+  IUIAutomationElement* typeCombo = nullptr;
+  bool selected = false;
+
+  if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+      IID_IUIAutomation, reinterpret_cast<void**>(&automation))) || !automation ||
+      FAILED(automation->ElementFromHandle(hwnd, &root)) || !root ||
+      FAILED(automation->CreateTrueCondition(&condition)) || !condition ||
+      FAILED(root->FindAll(TreeScope_Descendants, condition, &elements)) || !elements)
+    goto cleanup;
+
+  {
+    int count = 0;
+    elements->get_Length(&count);
+    int comboCount = 0;
+    for (int i = 0; i < count && i < 1200; ++i) {
+      IUIAutomationElement* item = nullptr;
+      if (FAILED(elements->GetElement(i, &item)) || !item) continue;
+      CONTROLTYPEID type = 0;
+      BSTR rawName = nullptr, rawId = nullptr;
+      item->get_CurrentControlType(&type);
+      item->get_CurrentName(&rawName);
+      item->get_CurrentAutomationId(&rawId);
+      if (type == UIA_ComboBoxControlTypeId) {
+        ++comboCount;
+        if (!firstCombo) { firstCombo = item; firstCombo->AddRef(); }
+        std::wstring name = rawName ? std::wstring(rawName, SysStringLen(rawName)) : L"";
+        std::wstring id = rawId ? std::wstring(rawId, SysStringLen(rawId)) : L"";
+        std::transform(name.begin(), name.end(), name.begin(), towlower);
+        std::transform(id.begin(), id.end(), id.begin(), towlower);
+        if (!typeCombo &&
+            (name.find(L"tipo") != std::wstring::npos ||
+             name.find(L"type") != std::wstring::npos ||
+             id.find(L"filetype") != std::wstring::npos ||
+             id.find(L"file type") != std::wstring::npos)) {
+          typeCombo = item;
+          typeCombo->AddRef();
+        }
+      }
+      if (rawName) SysFreeString(rawName);
+      if (rawId) SysFreeString(rawId);
+      item->Release();
+    }
+    if (!typeCombo && comboCount == 1 && firstCombo) {
+      typeCombo = firstCombo;
+      typeCombo->AddRef();
+    }
+  }
+
+  if (typeCombo) {
+    IUIAutomationExpandCollapsePattern* expand = nullptr;
+    if (SUCCEEDED(typeCombo->GetCurrentPatternAs(UIA_ExpandCollapsePatternId,
+        IID_IUIAutomationExpandCollapsePattern, reinterpret_cast<void**>(&expand))) && expand) {
+      ExpandCollapseState state = ExpandCollapseState_LeafNode;
+      if (SUCCEEDED(expand->get_CurrentExpandCollapseState(&state)) &&
+          state == ExpandCollapseState_Collapsed)
+        expand->Expand();
+      expand->Release();
+    }
+
+    Sleep(160);
+    IUIAutomationElementArray* choices = nullptr;
+    if (SUCCEEDED(root->FindAll(TreeScope_Descendants, condition, &choices)) && choices) {
+      int count = 0;
+      choices->get_Length(&count);
+      for (int i = 0; i < count && i < 1600 && !selected; ++i) {
+        IUIAutomationElement* item = nullptr;
+        if (FAILED(choices->GetElement(i, &item)) || !item) continue;
+        CONTROLTYPEID type = 0;
+        BSTR rawName = nullptr;
+        item->get_CurrentControlType(&type);
+        item->get_CurrentName(&rawName);
+        std::wstring name = rawName ? std::wstring(rawName, SysStringLen(rawName)) : L"";
+        if (rawName) SysFreeString(rawName);
+        std::transform(name.begin(), name.end(), name.begin(), towlower);
+        const bool choiceType = type == UIA_ListItemControlTypeId ||
+            type == UIA_MenuItemControlTypeId || type == UIA_DataItemControlTypeId;
+        const bool match = choiceType &&
+            (extension == L"csv"
+              ? (name.find(L"csv") != std::wstring::npos ||
+                 name.find(L"separado por virgulas") != std::wstring::npos ||
+                 name.find(L"comma separated") != std::wstring::npos)
+              : (name.find(L"pdf") != std::wstring::npos ||
+                 name.find(L"portable document") != std::wstring::npos));
+        if (match) {
+          IUIAutomationSelectionItemPattern* selection = nullptr;
+          if (SUCCEEDED(item->GetCurrentPatternAs(UIA_SelectionItemPatternId,
+              IID_IUIAutomationSelectionItemPattern, reinterpret_cast<void**>(&selection))) && selection) {
+            selected = SUCCEEDED(selection->Select());
+            selection->Release();
+          }
+          if (!selected) {
+            IUIAutomationInvokePattern* invoke = nullptr;
+            if (SUCCEEDED(item->GetCurrentPatternAs(UIA_InvokePatternId,
+                IID_IUIAutomationInvokePattern, reinterpret_cast<void**>(&invoke))) && invoke) {
+              selected = SUCCEEDED(invoke->Invoke());
+              invoke->Release();
+            }
+          }
+          if (!selected) {
+            RECT bounds = {};
+            if (SUCCEEDED(item->get_CurrentBoundingRectangle(&bounds)) &&
+                bounds.right > bounds.left && bounds.bottom > bounds.top)
+              selected = ClickPoint((bounds.left + bounds.right) / 2,
+                                    (bounds.top + bounds.bottom) / 2);
+          }
+        }
+        item->Release();
+      }
+      choices->Release();
+    }
+
+    if (!selected) {
+      IUIAutomationValuePattern* value = nullptr;
+      if (SUCCEEDED(typeCombo->GetCurrentPatternAs(UIA_ValuePatternId,
+          IID_IUIAutomationValuePattern, reinterpret_cast<void**>(&value))) && value) {
+        const std::wstring requested = extension == L"csv" ? L"CSV" : L"PDF";
+        BSTR raw = SysAllocStringLen(requested.c_str(), static_cast<UINT>(requested.size()));
+        if (raw && SUCCEEDED(value->SetValue(raw))) {
+          Sleep(120);
+          BSTR current = nullptr;
+          if (SUCCEEDED(value->get_CurrentValue(&current)) && current) {
+            std::wstring actual(current, SysStringLen(current));
+            std::transform(actual.begin(), actual.end(), actual.begin(), towlower);
+            selected = actual.find(extension) != std::wstring::npos;
+          }
+          if (current) SysFreeString(current);
+        }
+        if (raw) SysFreeString(raw);
+        value->Release();
+      }
+    }
+  }
+
+cleanup:
+  if (elements) elements->Release();
+  if (condition) condition->Release();
+  if (typeCombo) typeCombo->Release();
+  if (firstCombo) firstCombo->Release();
+  if (root) root->Release();
+  if (automation) automation->Release();
+  return selected;
+}
+
 // Invoke controls only inside a native Windows dialog. Never search the
 // Promax report or Edge page for a generic button named Save.
 static std::wstring InvokeDialogSave(HWND hwnd, const std::wstring& target, bool setFilename) {
@@ -2342,6 +2498,7 @@ static std::wstring InvokeDialogSave(HWND hwnd, const std::wstring& target, bool
       item->Release();
     }
     if (save && (!setFilename || filename)) {
+      if (setFilename) (void)SelectSaveAsFileType(hwnd, target);
       bool filenameReady = !setFilename;
       if (setFilename) {
         IUIAutomationValuePattern* value = nullptr;
@@ -2543,7 +2700,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
       const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
       if (FAILED(initialized)) { result = L"com-unavailable"; return; }
       SetProcessDPIAware();
-      const bool ocpStage=stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||stage==L"shortcut030526"||stage==L"filters030526"||stage==L"csv030526"||stage==L"pdf030526"||stage==L"shortcut031129"||stage==L"filters031129"||stage==L"csv031129"||stage==L"shortcut030322"||stage==L"filters030322"||stage==L"pcf030322"||stage==L"csv030322"||stage==L"pdf030322";
+      const bool ocpStage=stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||stage==L"shortcut030526"||stage==L"filters030526"||stage==L"csv030526"||stage==L"pdf030526"||stage==L"shortcut031129"||stage==L"filters031129"||stage==L"csv031129"||stage==L"shortcut030322"||stage==L"filters030322"||stage==L"pcf030322"||stage==L"csv030322"||stage==L"pdf030322"||stage==L"save030322";
       if(ocpStage){MSG message={};PeekMessageW(&message,nullptr,0,0,PM_NOREMOVE);}
       if (stage == L"save") {
         result = SaveDialog(savePath);
@@ -2568,7 +2725,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
         EnumWindows(FindTeamRosterWindow, reinterpret_cast<LPARAM>(&teamRoster));
         target.hwnd = teamRoster;
       } else if (stage == L"filters030322" || stage == L"pcf030322" ||
-                 stage == L"csv030322" || stage == L"pdf030322") {
+                 stage == L"csv030322" || stage == L"pdf030322" || stage == L"save030322") {
         HWND prestacao = nullptr;
         EnumWindows(FindPrestacaoContasWindow, reinterpret_cast<LPARAM>(&prestacao));
         target.hwnd = prestacao;
@@ -2701,6 +2858,8 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           result=ClickNamedButton(target.hwnd,L"csv",false,true)?L"ok":L"030322-csv-not-found";
         } else if(stage==L"pdf030322"){
           result=ClickNamedButton(target.hwnd,L"pdf",false,true)?L"ok":L"030322-pdf-not-found";
+        } else if(stage==L"save030322"){
+          result=ClickPrestacaoSave(target.hwnd)?L"ok":L"030322-save-button-not-found";
         } else if(stage==L"csv030526"){
           result=ClickNamedButton(target.hwnd,L"csv",false,true)?L"ok":L"030526-csv-not-found";
         } else if(stage==L"pdf030526"){

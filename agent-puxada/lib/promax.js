@@ -2318,94 +2318,125 @@ async function export030322(job, config, rootDir) {
   };
   const since = Date.now();
   async function action(stage, payload) {
-    for (let attempt=0; attempt<3; attempt++) {
-      try { return existingEdge.act(stage,payload||{}); }
-      catch(error) {
-        const message=String(error&&error.message||error);
-        if(attempt===2 || !/window-not-foreground/.test(message)) throw error;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { return existingEdge.act(stage, payload || {}); }
+      catch (error) {
+        const message = String(error && error.message || error);
+        if (attempt === 2 || !/window-not-foreground/.test(message)) throw error;
         await sleep(900);
       }
     }
   }
 
-  let formReady=false;
+  let formReady = false;
   try {
-    await action("filters030322",values);
-    formReady=true;
-  } catch(error) {
-    const message=String(error&&error.message||error);
-    if(!/window-not-found/.test(message)) throw error;
+    await action("filters030322", values);
+    formReady = true;
+  } catch (error) {
+    const message = String(error && error.message || error);
+    if (!/window-not-found/.test(message)) throw error;
   }
-  if(!formReady) {
+  if (!formReady) {
     await action("shortcut030322");
     await sleep(1800);
-    await action("filters030322",values);
+    await action("filters030322", values);
   }
   await sleep(1800);
 
-  const dir=path.join(rootDir,"downloads");
-  fs.mkdirSync(dir,{recursive:true});
-  const formats=[
-    {stage:"pcf030322",format:"pcf",regex:/\.pcf$|\.inf$/i},
-    {stage:"csv030322",format:"csv",regex:/\.csv$|\.inf$/i},
-    {stage:"pdf030322",format:"pdf",regex:/\.pdf$/i}
+  const dir = path.join(rootDir, "downloads");
+  fs.mkdirSync(dir, { recursive: true });
+  const dateStamp = reportDate.replace(/-/g, "");
+  const filterSnapshot = {
+    map_from: values.mapFrom,
+    map_to: values.mapTo,
+    caixa_from: values.caixaFrom,
+    caixa_to: values.caixaTo,
+    date: values.reportDate,
+    map_status: "Liberados",
+    lista_descartavel: false,
+    lista_produtos: true,
+    somente_resumo: false,
+    mapas_atualizados: true
+  };
+  const errors = [];
+  const formats = [
+    { format: "csv", target: path.join(dir, "030322_prestacao_" + dateStamp + ".csv"), timeout: 45000 },
+    { format: "pdf", target: path.join(dir, "030322_prestacao_" + dateStamp + ".pdf"), timeout: 35000 }
   ];
-  const errors=[];
-  for(const item of formats) {
-    let clickError=null;
-    try { await action(item.stage,{}); }
-    catch(error) { clickError=error; errors.push(item.format+":"+String(error&&error.message||error)); continue; }
-    const dialogTarget=path.join(dir,"030322_prestacao_"+reportDate.replace(/-/g,"")+"."+item.format);
-    if(!newestCandidate(since,item.regex)) {
-      try { existingEdge.saveDialog(dialogTarget); }
-      catch(error) {
-        if(!/save-dialog-not-found/.test(String(error&&error.message||error))) {
-          errors.push(item.format+":save:"+String(error&&error.message||error));
-        }
+
+  for (const item of formats) {
+    try {
+      // Prestação de Contas presents a SALVAR action instead of separate PCF/CSV/PDF buttons.
+      await action("save030322", {});
+      await sleep(350);
+      existingEdge.saveDialog(item.target);
+
+      let prior = null;
+      let stable = 0;
+      const candidate = await waitUntil(async function () {
+        const current = fs.existsSync(item.target)
+          ? {
+              path: item.target,
+              size: fs.statSync(item.target).size,
+              mtimeMs: fs.statSync(item.target).mtimeMs
+            }
+          : newestCandidate(since, /\.csv$|\.pdf$|\.inf$/i);
+        if (!current) return null;
+        stable = prior && prior.path === current.path && prior.size === current.size
+          ? stable + 1 : 0;
+        prior = current;
+        return stable >= 2 ? current : null;
+      }, item.timeout, 700).catch(function () { return null; });
+
+      if (!candidate) {
+        errors.push(item.format + ":save-file-not-found");
+        continue;
       }
-    }
-    let prior=null,stable=0;
-    const candidate=await waitUntil(async function() {
-      const current=fs.existsSync(dialogTarget)
-        ? {path:dialogTarget,size:fs.statSync(dialogTarget).size,mtimeMs:fs.statSync(dialogTarget).mtimeMs}
-        : newestCandidate(since,item.regex);
-      if(!current) return null;
-      stable=prior&&prior.path===current.path&&prior.size===current.size?stable+1:0;
-      prior=current;
-      return stable>=2?current:null;
-    },item.format==="pdf"?30000:40000,700).catch(()=>null);
-    if(!candidate) {
-      errors.push(item.format+":download-not-found");
-      continue;
-    }
-    const raw=fs.readFileSync(candidate.path);
-    const head=raw.subarray(0,3000).toString("latin1");
-    if(raw.length<20 || /<html|<!doctype|<form/i.test(head)) {
-      errors.push(item.format+":invalid-or-html");
-      continue;
-    }
-    if(item.format==="pdf" && raw.subarray(0,5).toString("ascii")!=="%PDF-") {
-      errors.push("pdf:invalid-signature");
-      continue;
-    }
-    const extension=item.format;
-    const target=path.join(dir,"030322_prestacao_"+reportDate.replace(/-/g,"")+"_"+Date.now()+"."+extension);
-    fs.copyFileSync(candidate.path,target);
-    const lineCount=item.format==="csv"
-      ? Math.max(0,raw.toString("latin1").split(/\r?\n/).filter(Boolean).length-1)
-      : null;
-    return {
-      path:target,format:item.format,report_date:reportDate,line_count:lineCount,
-      filter_snapshot:{
-        map_from:values.mapFrom,map_to:values.mapTo,
-        caixa_from:values.caixaFrom,caixa_to:values.caixaTo,
-        date:values.reportDate,map_status:"Liberados",
-        lista_descartavel:false,lista_produtos:true,
-        somente_resumo:false,mapas_atualizados:true
+      const raw = fs.readFileSync(candidate.path);
+      const head = raw.subarray(0, 3000).toString("latin1");
+      if (raw.length < 20 || /<html|<!doctype|<form/i.test(head)) {
+        errors.push(item.format + ":invalid-or-html");
+        continue;
       }
-    };
+
+      const isPdf = raw.subarray(0, 5).toString("ascii") === "%PDF-";
+      if (isPdf) {
+        const pdfTarget = candidate.path.toLowerCase().endsWith(".pdf")
+          ? candidate.path
+          : path.join(dir, "030322_prestacao_" + dateStamp + "_" + Date.now() + ".pdf");
+        if (candidate.path !== pdfTarget) fs.copyFileSync(candidate.path, pdfTarget);
+        return {
+          path: pdfTarget,
+          format: "pdf",
+          report_date: reportDate,
+          line_count: null,
+          filter_snapshot: filterSnapshot
+        };
+      }
+
+      // A text export is accepted as CSV even when the Promax Save As dialog
+      // adds its legacy .inf extension. A PDF is never mislabeled as CSV.
+      const csvTarget = candidate.path.toLowerCase().endsWith(".csv")
+        ? candidate.path
+        : path.join(dir, "030322_prestacao_" + dateStamp + "_" + Date.now() + ".csv");
+      if (candidate.path !== csvTarget) fs.copyFileSync(candidate.path, csvTarget);
+      const lineCount = Math.max(0, raw.toString("latin1").split(/\r?\n/).filter(Boolean).length - 1);
+      return {
+        path: csvTarget,
+        format: "csv",
+        report_date: reportDate,
+        line_count: lineCount,
+        filter_snapshot: filterSnapshot
+      };
+    } catch (error) {
+      errors.push(item.format + ":" + String(error && error.message || error));
+    }
   }
-  throw new Error("030322_EXPORT_NOT_FOUND: filtros conferidos, mas nenhum PCF/CSV/PDF foi capturado. "+errors.join("; "));
+
+  throw new Error(
+    "030322_SAVE_NOT_CAPTURED: a rotina foi visualizada, mas o botão SALVAR não gerou um CSV/PDF válido. " +
+    errors.join("; ")
+  );
 }
 
 async function export031129(job, config, rootDir) {

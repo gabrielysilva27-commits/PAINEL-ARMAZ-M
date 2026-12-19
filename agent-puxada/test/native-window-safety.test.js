@@ -155,9 +155,10 @@ assert.match(prestacaoSource, /verify-all-fields/);
 assert.match(prestacaoSource, /visualize-click/);
 assert.match(source, /FindPrestacaoContasWindow/);
 assert.match(source, /filters030322/);
-assert.match(source, /pcf030322/);
-assert.match(source, /csv030322/);
-assert.match(source, /pdf030322/);
+assert.match(source, /save030322/);
+assert.match(source, /ClickPrestacaoSave/);
+assert.match(source, /SelectSaveAsFileType/);
+assert.match(source, /UIA_ListItemControlTypeId/);
 assert.match(promaxSource, /async function export030322/);
 assert.match(promaxSource, /map_status:"Liberados"/);
 
@@ -174,10 +175,15 @@ const prestacaoJs = promaxSource.slice(
   promaxSource.indexOf("async function export031129")
 );
 assert.ok(prestacaoJs.includes(String.raw`/^\d{4}-\d{2}-\d{2}$/`));
-assert.ok(prestacaoJs.includes(String.raw`/\.pcf$|\.inf$/i`));
-assert.ok(prestacaoJs.includes(String.raw`/\.csv$|\.inf$/i`));
-assert.ok(prestacaoJs.includes(String.raw`/\.pdf$/i`));
-assert.ok(prestacaoJs.includes(String.raw`.split(/\r?\n/)`));
+assert.match(prestacaoJs, /action\("save030322"/);
+assert.match(prestacaoJs, /existingEdge\.saveDialog\(item\.target\)/);
+assert.match(prestacaoJs, /030322_prestacao_.*\.csv/);
+assert.match(prestacaoJs, /030322_prestacao_.*\.pdf/);
+assert.match(prestacaoJs, /subarray\(0, 5\).*%PDF-/);
+assert.match(prestacaoJs, /SAVE_NOT_CAPTURED/);
+assert.ok(!prestacaoJs.includes("pcf030322"));
+assert.ok(!prestacaoJs.includes("csv030322"));
+assert.ok(!prestacaoJs.includes("pdf030322"));
 assert.ok(!prestacaoJs.includes(String.raw`/^\\d{4}`));
 assert.ok(!prestacaoJs.includes(String.raw`/\\.pcf`));
 

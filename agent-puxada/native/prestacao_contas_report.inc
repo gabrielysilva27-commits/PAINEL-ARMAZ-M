@@ -340,6 +340,38 @@ static bool SetPrestacaoOption(
   return true;
 }
 
+
+static bool ClickPrestacaoSave(HWND hwnd) {
+  RECT window = {};
+  if (!GetWindowRect(hwnd, &window)) return false;
+  const auto controls = ControlsWithMsaa(hwnd);
+  std::vector<VisibleControl> buttons;
+  for (const auto& control : controls) {
+    if (!IsReportButton(control)) continue;
+    const std::wstring label = NormalizeReportLabel(control.name);
+    if (label != L"salvar" && label != L"save") continue;
+    const int x = (control.rect.left + control.rect.right) / 2;
+    const int y = (control.rect.top + control.rect.bottom) / 2;
+    if (x < window.left || x > window.right || y < window.top || y > window.bottom)
+      continue;
+    if (control.rect.right <= control.rect.left || control.rect.bottom <= control.rect.top)
+      continue;
+    buttons.push_back(control);
+  }
+  std::sort(buttons.begin(), buttons.end(), [](const VisibleControl& a, const VisibleControl& b) {
+    if (abs(a.rect.top - b.rect.top) > 6) return a.rect.top < b.rect.top;
+    return a.rect.left < b.rect.left;
+  });
+  if (!FocusWindow(hwnd)) return false;
+  for (const auto& button : buttons) {
+    if (ClickControl(button)) {
+      Sleep(300);
+      return true;
+    }
+  }
+  return false;
+}
+
 static bool FillPrestacaoContas(HWND hwnd,const std::wstring* values) {
   PRESTACAO_CONTAS_ISSUE=L"window";
   RECT window={};
