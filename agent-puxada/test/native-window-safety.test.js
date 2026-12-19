@@ -221,3 +221,9 @@ assert.match(prestacaoSource, /option==L"listadescartavel".*yRatio=0\.5355/s);
 assert.match(prestacaoSource, /option==L"listaprodutos".*yRatio=0\.5745/s);
 assert.match(prestacaoSource, /option==L"somenteresumo".*yRatio=0\.6135/s);
 assert.match(prestacaoSource, /option==L"mapasatualizados".*yRatio=0\.6545/s);
+
+assert.match(prestacaoSource, /ReadPrestacaoCheckPixel/);
+assert.match(prestacaoSource, /dark>=3/);
+assert.match(prestacaoSource, /SetPrestacaoCheckByPixel\(control,selected\)/);
+assert.match(prestacaoSource, /geometricFallback && !radio/);
+assert.match(prestacaoSource, /checkbox-pixel-verify-failed/);

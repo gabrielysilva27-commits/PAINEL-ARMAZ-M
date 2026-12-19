@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.281
+Versão do agente: 3.2.282
 
 ## Atualização automática
 
@@ -185,3 +185,11 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 - Corrige o deslocamento do fallback geométrico da tela 03.03.22 após diagnóstico real do ADM: o ponto anterior era aproximadamente 3 px à esquerda e 6 px abaixo do centro do rádio Liberados.
 - Ajusta as posições relativas do rádio e dos quatro checkboxes para a moldura real do navegador observada no diagnóstico.
 - Mantém a leitura de pixels antes/depois do clique e o registro de coordenadas/amostras para confirmar o estado.
+
+
+## Correções da versão 3.2.282
+
+- Preserva o posicionamento corrigido do rádio **Liberados** e das quatro caixas de preferência.
+- Quando o Promax não expõe um checkbox pela árvore UIA/MSAA, o agente lê o interior da caixa por pixels locais, identifica o marcador de seleção, e só clica se o estado estiver diferente do desejado.
+- Após o clique, confirma o estado visual; registra contagem de pixels, amostras válidas e coordenadas em caso de divergência.
+- Mantém a ordem de execução: preferências → mapa/caixa → data → verificação integral → Visualizar.

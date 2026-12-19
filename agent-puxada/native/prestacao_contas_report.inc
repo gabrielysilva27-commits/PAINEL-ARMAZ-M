@@ -246,6 +246,67 @@ static bool SetPrestacaoRadioByPixel(const VisibleControl& control,bool selected
   return true;
 }
 
+static bool ReadPrestacaoCheckPixel(
+    const VisibleControl& control,bool* selected,int* darkCount=nullptr,int* validCount=nullptr) {
+  if(!selected) return false;
+  const int centerX=(control.rect.left+control.rect.right)/2;
+  const int centerY=(control.rect.top+control.rect.bottom)/2;
+  HDC screen=GetDC(nullptr);
+  if(!screen) return false;
+  int valid=0,dark=0;
+  // Read only the inner square so its border is not mistaken for a check mark.
+  for(int dy=-3;dy<=3;++dy) for(int dx=-3;dx<=3;++dx) {
+    const COLORREF color=GetPixel(screen,centerX+dx,centerY+dy);
+    if(color==CLR_INVALID) continue;
+    ++valid;
+    if(GetRValue(color)<150 && GetGValue(color)<150 && GetBValue(color)<150) ++dark;
+  }
+  ReleaseDC(nullptr,screen);
+  if(darkCount) *darkCount=dark;
+  if(validCount) *validCount=valid;
+  if(valid<40) return false;
+  *selected=dark>=3;
+  return true;
+}
+
+static bool SetPrestacaoCheckByPixel(
+    const VisibleControl& control,bool selected) {
+  bool actual=false;
+  int beforeDark=0,beforeValid=0,afterDark=0,afterValid=0;
+  if(!ReadPrestacaoCheckPixel(control,&actual,&beforeDark,&beforeValid)) {
+    PRESTACAO_CONTAS_ISSUE=L"checkbox-pixel-read:"+control.name+
+        L":dark="+std::to_wstring(beforeDark)+
+        L":valid="+std::to_wstring(beforeValid);
+    return false;
+  }
+  if(actual!=selected) {
+    if(!ClickControl(control)) {
+      PRESTACAO_CONTAS_ISSUE=L"checkbox-pixel-click:"+control.name;
+      return false;
+    }
+    Sleep(220);
+    if(!ReadPrestacaoCheckPixel(control,&actual,&afterDark,&afterValid)) {
+      PRESTACAO_CONTAS_ISSUE=L"checkbox-pixel-verify-read:"+control.name+
+          L":dark="+std::to_wstring(afterDark)+
+          L":valid="+std::to_wstring(afterValid);
+      return false;
+    }
+  } else {
+    afterDark=beforeDark;
+    afterValid=beforeValid;
+  }
+  if(actual!=selected) {
+    PRESTACAO_CONTAS_ISSUE=L"checkbox-pixel-verify-failed:"+control.name+
+        L":before-dark="+std::to_wstring(beforeDark)+
+        L":after-dark="+std::to_wstring(afterDark)+
+        L":valid="+std::to_wstring(afterValid)+
+        L":center="+std::to_wstring((control.rect.left+control.rect.right)/2)+L","+
+        std::to_wstring((control.rect.top+control.rect.bottom)/2);
+    return false;
+  }
+  return true;
+}
+
 static bool SetPrestacaoOption(
     HWND hwnd,const std::vector<VisibleControl>& controls,
     const wchar_t* label,bool radio,bool selected,const RECT& window) {
@@ -253,6 +314,11 @@ static bool SetPrestacaoOption(
   if(!FindPrestacaoOption(controls,label,radio,window,&control)) {
     PRESTACAO_CONTAS_ISSUE=L"option-not-found:"+std::wstring(label);
     return false;
+  }
+  const bool geometricFallback=control.name.find(L"geometry:")==0;
+  if(geometricFallback && !radio) {
+    PRESTACAO_CONTAS_ISSUE=L"option-pixel:"+std::wstring(label);
+    return SetPrestacaoCheckByPixel(control,selected);
   }
   PRESTACAO_CONTAS_ISSUE=L"option-set:"+std::wstring(label);
   const bool setOk=SelectOCPOption(hwnd,control,selected);
