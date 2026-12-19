@@ -216,6 +216,9 @@ assert.match(prestacaoSource, /GetPixel\(screen,centerX\+dx,centerY\+dy\)/);
 assert.match(prestacaoSource, /dark>=9/);
 assert.match(prestacaoSource, /SetPrestacaoRadioByPixel\(control,selected\)/);
 assert.match(prestacaoSource, /geometryLiberados/);
+assert.match(prestacaoSource, /geometry:liberados-label/);
+assert.match(prestacaoSource, /label\.rect\.left-15/);
+assert.match(prestacaoSource, /std::abs\(yRatio-0\.6252\)/);
 
 assert.match(prestacaoSource, /radio-pixel-verify-failed:before-dark=/);
 assert.match(prestacaoSource, /after-dark=/);
