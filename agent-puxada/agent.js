@@ -237,7 +237,7 @@ async function main() {
     const jobId = towerJob && towerJob.id;
     if (!jobId) return;
     const input = towerJob.input && typeof towerJob.input === "object" ? towerJob.input : {};
-    if (!["03.05.26","03.11.29"].includes(input.routine_code)) {
+    if (!["03.05.26","03.11.29","03.03.22"].includes(input.routine_code)) {
       await controlTowerApi.fail({ job_id:jobId, error:"Rotina não suportada por esta versão do agente." }).catch(()=>{});
       log("Control Tower: tarefa recusada por código de rotina não suportado.", true);
       return;
@@ -271,18 +271,22 @@ async function main() {
       },30000);
 
       const routineCode = input.routine_code;
-      const routineName = routineCode === "03.05.26" ? "Relatório de Vales" : "Escala de Equipe";
+      const routineName = routineCode === "03.05.26" ? "Relatório de Vales"
+        : routineCode === "03.11.29" ? "Escala de Equipe" : "Relatório de Prestação de Contas";
       log("Control Tower: iniciando "+routineCode+" — "+routineName+" ("+reportDate+").");
       const result = routineCode === "03.05.26"
         ? await promax.export030526(towerJob,config,ROOT)
-        : await promax.export031129(towerJob,config,ROOT);
+        : routineCode === "03.11.29"
+          ? await promax.export031129(towerJob,config,ROOT)
+          : await promax.export030322(towerJob,config,ROOT);
       if (!result || !result.path || !fs.existsSync(result.path)) {
         throw new Error(routineCode+" terminou sem arquivo de relatório.");
       }
 
       const fileName = path.basename(result.path);
-      const extension = result.format === "pdf" ? "pdf" : "csv";
-      const contentType = extension === "pdf" ? "application/pdf" : "text/csv";
+      const extension = ["pcf","pdf","csv"].includes(result.format) ? result.format : "csv";
+      const contentType = extension === "pdf" ? "application/pdf" :
+        extension === "pcf" ? "application/octet-stream" : "text/csv";
       const bytes = fs.readFileSync(result.path);
       const prepared = await controlTowerApi.prepareUpload({
         job_id:jobId,
@@ -298,7 +302,9 @@ async function main() {
           routine_code:routineCode,
           routine_name:routineName,
           report_date:reportDate,
-          classification:routineCode === "03.05.26" ? "Vale" : "Geral",
+          classification:routineCode === "03.05.26" ? "Vale" :
+            routineCode === "03.11.29" ? "Geral" : null,
+          filter_snapshot:result.filter_snapshot || null,
           format:extension,
           line_count:result.line_count || null,
           captured_at:new Date().toISOString(),

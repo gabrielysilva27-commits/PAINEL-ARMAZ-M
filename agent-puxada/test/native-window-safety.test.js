@@ -136,3 +136,27 @@ assert.match(rosterPair, /gap>30/);
 assert.match(rosterPair, /date-to:/);
 assert.match(rosterPair, /before=/);
 assert.match(rosterPair, /same-row-inputs/);
+
+
+const prestacaoSource = fs.readFileSync(
+  path.join(__dirname, "..", "native", "prestacao_contas_report.inc"),
+  "utf8"
+);
+assert.match(prestacaoSource, /FindPrestacaoContasWindow/);
+assert.match(prestacaoSource, /030322/);
+assert.match(prestacaoSource, /FindPrestacaoPair/);
+assert.match(prestacaoSource, /FindPrestacaoSingle/);
+assert.match(prestacaoSource, /L"liberados",true,true/);
+assert.match(prestacaoSource, /L"listadescartavel",false,false/);
+assert.match(prestacaoSource, /L"listaprodutos",false,true/);
+assert.match(prestacaoSource, /L"somenteresumo",false,false/);
+assert.match(prestacaoSource, /L"mapasatualizados",false,true/);
+assert.match(prestacaoSource, /verify-all-fields/);
+assert.match(prestacaoSource, /visualize-click/);
+assert.match(source, /FindPrestacaoContasWindow/);
+assert.match(source, /filters030322/);
+assert.match(source, /pcf030322/);
+assert.match(source, /csv030322/);
+assert.match(source, /pdf030322/);
+assert.match(promaxSource, /async function export030322/);
+assert.match(promaxSource, /map_status:"Liberados"/);

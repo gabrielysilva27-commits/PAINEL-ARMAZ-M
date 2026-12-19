@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.274
+Versão do agente: 3.2.275
 
 ## Atualização automática
 
@@ -137,3 +137,11 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 
 - A rotina 03.11.29 localiza Data Inicial e Data Final como um par de campos editáveis na mesma linha, à direita do rótulo Data; evita associar campos próximos de Mapa, Placa ou Região.
 - O diagnóstico informa a posição (retângulo) do campo Data final e o valor lido antes da tentativa, além da contagem de campos da mesma linha.
+
+
+## Correções da versão 3.2.275
+
+- Adiciona a rotina Promax 03.03.22 — Relatório de Prestação de Contas, vinculando a data ao mesmo relatório de vales/escala.
+- Configura Mapa 0–999999, Caixa 0–99999 e a data operacional.
+- Seleciona e verifica Mapas Liberados; Lista Descartável desmarcada; Lista Produtos marcada; Somente Resumo desmarcado; Mapas Atualizados marcado.
+- Tenta capturar o formato PCF primeiro, com CSV/PDF como alternativas, sem marcar a tarefa como concluída antes do arquivo ser salvo e enviado.

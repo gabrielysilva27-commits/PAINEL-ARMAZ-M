@@ -2161,6 +2161,7 @@ static bool FillOCP(HWND hwnd,const std::wstring* values) {
 #include "abc_sales.inc"
 #include "vales_report.inc"
 #include "team_roster_report.inc"
+#include "prestacao_contas_report.inc"
 
 static bool Select031120Mapa(const VisibleControl& control) {
   if (!ClickControl(control) || !Key(VK_HOME) || !Key(VK_HOME,true) ||
@@ -2526,13 +2527,17 @@ static napi_value Act(napi_env env, napi_callback_info info) {
     const char* names[] = {"dateFrom","dateTo"};
     for (int i = 0; i < 2; ++i) valid = ReadString(env, argv[1], names[i], &values[i], 20) && valid;
   }
+  if (valid && stage == L"filters030322") {
+    const char* names[] = {"mapFrom","mapTo","caixaFrom","caixaTo","reportDate"};
+    for (int i = 0; i < 5; ++i) valid = ReadString(env, argv[1], names[i], &values[i], 20) && valid;
+  }
   std::wstring result = L"invalid-parameters";
   if (valid) {
     std::thread worker([&]() {
       const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
       if (FAILED(initialized)) { result = L"com-unavailable"; return; }
       SetProcessDPIAware();
-      const bool ocpStage=stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||stage==L"shortcut030526"||stage==L"filters030526"||stage==L"csv030526"||stage==L"pdf030526"||stage==L"shortcut031129"||stage==L"filters031129"||stage==L"csv031129";
+      const bool ocpStage=stage==L"shortcut030519"||stage==L"filters030519"||stage==L"csv030519"||stage==L"shortcut03023601"||stage==L"filters03023601"||stage==L"csv03023601"||stage==L"shortcut030526"||stage==L"filters030526"||stage==L"csv030526"||stage==L"pdf030526"||stage==L"shortcut031129"||stage==L"filters031129"||stage==L"csv031129"||stage==L"shortcut030322"||stage==L"filters030322"||stage==L"pcf030322"||stage==L"csv030322"||stage==L"pdf030322";
       if(ocpStage){MSG message={};PeekMessageW(&message,nullptr,0,0,PM_NOREMOVE);}
       if (stage == L"save") {
         result = SaveDialog(savePath);
@@ -2540,7 +2545,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
         return;
       }
       const bool shortcutStage = stage == L"shortcut" || stage == L"shortcut031120" ||
-          stage == L"shortcut031129" || stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut030526";
+          stage == L"shortcut031129" || stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut030526" || stage == L"shortcut030322";
       TargetWindow target = { nullptr, shortcutStage, -1 };
       if(stage==L"filters030519"||stage==L"csv030519"||stage==L"generate030519"||stage==L"close030519"){
         HWND report=nullptr;EnumWindows(FindABCSalesWindow,reinterpret_cast<LPARAM>(&report));target.hwnd=report;
@@ -2556,6 +2561,11 @@ static napi_value Act(napi_env env, napi_callback_info info) {
         HWND teamRoster = nullptr;
         EnumWindows(FindTeamRosterWindow, reinterpret_cast<LPARAM>(&teamRoster));
         target.hwnd = teamRoster;
+      } else if (stage == L"filters030322" || stage == L"pcf030322" ||
+                 stage == L"csv030322" || stage == L"pdf030322") {
+        HWND prestacao = nullptr;
+        EnumWindows(FindPrestacaoContasWindow, reinterpret_cast<LPARAM>(&prestacao));
+        target.hwnd = prestacao;
       } else {
         EnumWindows(FindTarget, reinterpret_cast<LPARAM>(&target));
       }
@@ -2591,6 +2601,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
               stage == L"shortcut030526" ? L"03.05.26" :
               stage == L"shortcut031120" ? L"03.11.20" :
               stage == L"shortcut031129" ? L"03.11.29" :
+              stage == L"shortcut030322" ? L"03.03.22" :
               L"02.05.01";
           // FindTarget already scores the live operator-facing Promax frame.
           // Do not cycle through every background Edge window if its shortcut
@@ -2643,6 +2654,10 @@ static napi_value Act(napi_env env, napi_callback_info info) {
                 HWND teamRoster = nullptr;
                 EnumWindows(FindTeamRosterWindow, reinterpret_cast<LPARAM>(&teamRoster));
                 if (teamRoster) { result = L"ok"; break; }
+              } else if (stage == L"shortcut030322") {
+                HWND prestacao = nullptr;
+                EnumWindows(FindPrestacaoContasWindow, reinterpret_cast<LPARAM>(&prestacao));
+                if (prestacao) { result = L"ok"; break; }
               } else {
                 TargetWindow report = { nullptr, false, -1 };
                 EnumWindows(FindTarget, reinterpret_cast<LPARAM>(&report));
@@ -2672,6 +2687,14 @@ static napi_value Act(napi_env env, napi_callback_info info) {
           result=FillVales(target.hwnd,values)?L"ok":L"030526-filter-controls-not-found:"+VALES_REPORT_ISSUE;
         } else if(stage==L"filters031129"){
           result=FillTeamRoster(target.hwnd,values)?L"ok":L"031129-filter-controls-not-found:"+TEAM_ROSTER_ISSUE;
+        } else if(stage==L"filters030322"){
+          result=FillPrestacaoContas(target.hwnd,values)?L"ok":L"030322-filter-controls-not-found:"+PRESTACAO_CONTAS_ISSUE;
+        } else if(stage==L"pcf030322"){
+          result=ClickNamedButton(target.hwnd,L"pcf",false,true)?L"ok":L"030322-pcf-not-found";
+        } else if(stage==L"csv030322"){
+          result=ClickNamedButton(target.hwnd,L"csv",false,true)?L"ok":L"030322-csv-not-found";
+        } else if(stage==L"pdf030322"){
+          result=ClickNamedButton(target.hwnd,L"pdf",false,true)?L"ok":L"030322-pdf-not-found";
         } else if(stage==L"csv030526"){
           result=ClickNamedButton(target.hwnd,L"csv",false,true)?L"ok":L"030526-csv-not-found";
         } else if(stage==L"pdf030526"){

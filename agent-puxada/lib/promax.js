@@ -2299,6 +2299,115 @@ async function export030526(job, config, rootDir) {
 
 
 
+async function export030322(job, config, rootDir) {
+  if (process.platform !== "win32" || !existingEdge.probe().available) {
+    throw new Error("030322_EDGE_NATIVE_UNAVAILABLE");
+  }
+  const input = job && job.input && typeof job.input === "object" ? job.input : job;
+  const reportDate = String(input.report_date || input.date_from || "");
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(reportDate) ||
+      String(input.date_to || reportDate) !== reportDate) {
+    throw new Error("030322_INVALID_REPORT_DATE");
+  }
+  const values = {
+    mapFrom: "0",
+    mapTo: "999999",
+    caixaFrom: "0",
+    caixaTo: "99999",
+    reportDate: formatDate(reportDate)
+  };
+  const since = Date.now();
+  async function action(stage, payload) {
+    for (let attempt=0; attempt<3; attempt++) {
+      try { return existingEdge.act(stage,payload||{}); }
+      catch(error) {
+        const message=String(error&&error.message||error);
+        if(attempt===2 || !/window-not-foreground/.test(message)) throw error;
+        await sleep(900);
+      }
+    }
+  }
+
+  let formReady=false;
+  try {
+    await action("filters030322",values);
+    formReady=true;
+  } catch(error) {
+    const message=String(error&&error.message||error);
+    if(!/window-not-found/.test(message)) throw error;
+  }
+  if(!formReady) {
+    await action("shortcut030322");
+    await sleep(1800);
+    await action("filters030322",values);
+  }
+  await sleep(1800);
+
+  const dir=path.join(rootDir,"downloads");
+  fs.mkdirSync(dir,{recursive:true});
+  const formats=[
+    {stage:"pcf030322",format:"pcf",regex:/\\.pcf$|\\.inf$/i},
+    {stage:"csv030322",format:"csv",regex:/\\.csv$|\\.inf$/i},
+    {stage:"pdf030322",format:"pdf",regex:/\\.pdf$/i}
+  ];
+  const errors=[];
+  for(const item of formats) {
+    let clickError=null;
+    try { await action(item.stage,{}); }
+    catch(error) { clickError=error; errors.push(item.format+":"+String(error&&error.message||error)); continue; }
+    const dialogTarget=path.join(dir,"030322_prestacao_"+reportDate.replace(/-/g,"")+"."+item.format);
+    if(!newestCandidate(since,item.regex)) {
+      try { existingEdge.saveDialog(dialogTarget); }
+      catch(error) {
+        if(!/save-dialog-not-found/.test(String(error&&error.message||error))) {
+          errors.push(item.format+":save:"+String(error&&error.message||error));
+        }
+      }
+    }
+    let prior=null,stable=0;
+    const candidate=await waitUntil(async function() {
+      const current=fs.existsSync(dialogTarget)
+        ? {path:dialogTarget,size:fs.statSync(dialogTarget).size,mtimeMs:fs.statSync(dialogTarget).mtimeMs}
+        : newestCandidate(since,item.regex);
+      if(!current) return null;
+      stable=prior&&prior.path===current.path&&prior.size===current.size?stable+1:0;
+      prior=current;
+      return stable>=2?current:null;
+    },item.format==="pdf"?30000:40000,700).catch(()=>null);
+    if(!candidate) {
+      errors.push(item.format+":download-not-found");
+      continue;
+    }
+    const raw=fs.readFileSync(candidate.path);
+    const head=raw.subarray(0,3000).toString("latin1");
+    if(raw.length<20 || /<html|<!doctype|<form/i.test(head)) {
+      errors.push(item.format+":invalid-or-html");
+      continue;
+    }
+    if(item.format==="pdf" && raw.subarray(0,5).toString("ascii")!=="%PDF-") {
+      errors.push("pdf:invalid-signature");
+      continue;
+    }
+    const extension=item.format;
+    const target=path.join(dir,"030322_prestacao_"+reportDate.replace(/-/g,"")+"_"+Date.now()+"."+extension);
+    fs.copyFileSync(candidate.path,target);
+    const lineCount=item.format==="csv"
+      ? Math.max(0,raw.toString("latin1").split(/\\r?\\n/).filter(Boolean).length-1)
+      : null;
+    return {
+      path:target,format:item.format,report_date:reportDate,line_count:lineCount,
+      filter_snapshot:{
+        map_from:values.mapFrom,map_to:values.mapTo,
+        caixa_from:values.caixaFrom,caixa_to:values.caixaTo,
+        date:values.reportDate,map_status:"Liberados",
+        lista_descartavel:false,lista_produtos:true,
+        somente_resumo:false,mapas_atualizados:true
+      }
+    };
+  }
+  throw new Error("030322_EXPORT_NOT_FOUND: filtros conferidos, mas nenhum PCF/CSV/PDF foi capturado. "+errors.join("; "));
+}
+
 async function export031129(job, config, rootDir) {
   if (process.platform !== "win32" || !existingEdge.probe().available) {
     throw new Error("031129_EDGE_NATIVE_UNAVAILABLE");
@@ -2405,4 +2514,4 @@ async function openCalibrationBrowser(config, rootDir) {
   }
 }
 
-module.exports = { isConfigured, readinessError, missingSelectors, openCalibrationBrowser, export020501, export031120, export03023601, export030519, export030526, export031129, normalEdgeStatus: () => LAST_NORMAL_EDGE_STATUS };
+module.exports = { isConfigured, readinessError, missingSelectors, openCalibrationBrowser, export020501, export031120, export03023601, export030519, export030526, export031129, export030322, normalEdgeStatus: () => LAST_NORMAL_EDGE_STATUS };
