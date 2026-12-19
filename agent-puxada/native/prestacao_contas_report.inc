@@ -193,6 +193,49 @@ static bool FindPrestacaoOption(
   return true;
 }
 
+static bool ReadPrestacaoRadioPixel(const VisibleControl& control,bool* selected) {
+  if(!selected) return false;
+  const int centerX=(control.rect.left+control.rect.right)/2;
+  const int centerY=(control.rect.top+control.rect.bottom)/2;
+  HDC screen=GetDC(nullptr);
+  if(!screen) return false;
+  int valid=0,dark=0;
+  for(int dy=-2;dy<=2;++dy) for(int dx=-2;dx<=2;++dx) {
+    const COLORREF color=GetPixel(screen,centerX+dx,centerY+dy);
+    if(color==CLR_INVALID) continue;
+    ++valid;
+    if(GetRValue(color)<150 && GetGValue(color)<150 && GetBValue(color)<150) ++dark;
+  }
+  ReleaseDC(nullptr,screen);
+  if(valid<20) return false;
+  *selected=dark>=9;
+  return true;
+}
+
+static bool SetPrestacaoRadioByPixel(const VisibleControl& control,bool selected) {
+  bool actual=false;
+  if(!ReadPrestacaoRadioPixel(control,&actual)) {
+    PRESTACAO_CONTAS_ISSUE=L"radio-pixel-read";
+    return false;
+  }
+  for(int attempt=0;attempt<2 && actual!=selected;++attempt) {
+    if(!ClickControl(control)) {
+      PRESTACAO_CONTAS_ISSUE=L"radio-pixel-click";
+      return false;
+    }
+    Sleep(220);
+    if(!ReadPrestacaoRadioPixel(control,&actual)) {
+      PRESTACAO_CONTAS_ISSUE=L"radio-pixel-verify-read";
+      return false;
+    }
+  }
+  if(actual!=selected) {
+    PRESTACAO_CONTAS_ISSUE=L"radio-pixel-verify-failed";
+    return false;
+  }
+  return true;
+}
+
 static bool SetPrestacaoOption(
     HWND hwnd,const std::vector<VisibleControl>& controls,
     const wchar_t* label,bool radio,bool selected,const RECT& window) {
@@ -202,12 +245,19 @@ static bool SetPrestacaoOption(
     return false;
   }
   PRESTACAO_CONTAS_ISSUE=L"option-set:"+std::wstring(label);
-  if(!SelectOCPOption(hwnd,control,selected)) {
+  const bool setOk=SelectOCPOption(hwnd,control,selected);
+  bool actual=false;
+  const bool readOk=ReadOCPOptionState(hwnd,control,&actual);
+  const bool geometryLiberados=radio && control.name==L"geometry:liberados";
+  if(geometryLiberados && (!setOk || !readOk || actual!=selected)) {
+    PRESTACAO_CONTAS_ISSUE=L"option-pixel-verify:"+std::wstring(label);
+    return SetPrestacaoRadioByPixel(control,selected);
+  }
+  if(!setOk) {
     PRESTACAO_CONTAS_ISSUE=L"option-set-failed:"+std::wstring(label);
     return false;
   }
-  bool actual=false;
-  if(!ReadOCPOptionState(hwnd,control,&actual) || actual!=selected) {
+  if(!readOk || actual!=selected) {
     PRESTACAO_CONTAS_ISSUE=L"option-verify-failed:"+std::wstring(label);
     return false;
   }

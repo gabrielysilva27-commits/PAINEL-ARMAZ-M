@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.278
+Versão do agente: 3.2.279
 
 ## Atualização automática
 
@@ -166,3 +166,9 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 - Corrige a seleção do rádio **Liberados** e dos checkboxes da 03.03.22 quando o Promax omite esses controles da árvore UIA/MSAA.
 - Adiciona fallback de coordenadas relativas à janela, limitado aos cinco pontos confirmados pela imagem; o clique só é aceito quando o controle é identificado como rádio/checkbox e o estado final é lido e confirmado.
 - Amplia as tentativas de leitura do atalho 03.03.22 para permitir que os controles carreguem antes da seleção.
+
+
+## Correções da versão 3.2.279
+
+- Adiciona leitura visual local do ponto central do rádio **Liberados** como alternativa quando o Promax não fornece o estado do controle por UIA/MSAA.
+- O agente só considera o rádio marcado após confirmar o ponto escuro no centro; se estiver desmarcado, clica e confirma novamente antes de prosseguir.
