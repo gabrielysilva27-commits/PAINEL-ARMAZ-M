@@ -120,3 +120,19 @@ assert.match(source, /shortcut-no-report-window:visible=/);
 assert.match(source, /:minimized=/);
 
 console.log("native-window-safety: UIA-only shortcut, no synthetic focus/minimize calls OK");
+
+
+// The 03.11.29 Data Inicial/Data Final controls are adjacent on one row.
+// Keep the two-field selection constrained to that row to avoid selecting
+// the Mapa, Placa or Região fields lower in the form.
+const rosterPair = fs.readFileSync(
+  path.join(__dirname, "..", "native", "team_roster_report.inc"),
+  "utf8"
+);
+assert.match(rosterPair, /FindTeamRosterDatePair/);
+assert.match(rosterPair, /fieldCenterY - labelCenterY/);
+assert.match(rosterPair, /horizontalGap > 440/);
+assert.match(rosterPair, /gap>30/);
+assert.match(rosterPair, /date-to:/);
+assert.match(rosterPair, /before=/);
+assert.match(rosterPair, /same-row-inputs/);

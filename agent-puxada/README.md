@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.273
+Versão do agente: 3.2.274
 
 ## Atualização automática
 
@@ -131,3 +131,9 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 ## Correções da versão 3.2.273
 
 - Ao procurar atalhos, o agente ignora janelas de relatório 03.05.26 e 03.11.29 que tenham permanecido abertas após uma falha, evitando confundir a página de relatório com a tela inicial do Promax.
+
+
+## Correções da versão 3.2.274
+
+- A rotina 03.11.29 localiza Data Inicial e Data Final como um par de campos editáveis na mesma linha, à direita do rótulo Data; evita associar campos próximos de Mapa, Placa ou Região.
+- O diagnóstico informa a posição (retângulo) do campo Data final e o valor lido antes da tentativa, além da contagem de campos da mesma linha.

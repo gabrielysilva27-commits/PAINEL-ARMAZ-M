@@ -16,6 +16,79 @@ static BOOL CALLBACK FindTeamRosterWindow(HWND hwnd, LPARAM raw) {
 
 static thread_local std::wstring TEAM_ROSTER_ISSUE;
 
+// The 03.11.29 form has one "Data" label and two adjacent date inputs
+// (Inicial on the left, Final on the right). Resolve that pair on the same
+// visual row rather than allowing a nearby Mapa/Placa/Região field to win a
+// generic nearest-label match.
+static std::vector<VisibleControl> FindTeamRosterDatePair(
+    const std::vector<VisibleControl>& controls, const RECT& window,
+    size_t* labelMatches, size_t* inputMatches) {
+  struct Candidate {
+    int score;
+    VisibleControl left;
+    VisibleControl right;
+  };
+  std::vector<Candidate> pairs;
+  *labelMatches = 0;
+  *inputMatches = 0;
+
+  for (const auto& label : controls) {
+    if (!IsReportLabel(label) ||
+        NormalizeReportLabel(label.name).find(L"data") == std::wstring::npos)
+      continue;
+    ++(*labelMatches);
+    const int labelCenterY = (label.rect.top + label.rect.bottom) / 2;
+    std::vector<VisibleControl> row;
+    for (const auto& field : controls) {
+      if (!IsReportInput(field)) continue;
+      const int fieldWidth = field.rect.right - field.rect.left;
+      const int fieldHeight = field.rect.bottom - field.rect.top;
+      const int fieldCenterY = (field.rect.top + field.rect.bottom) / 2;
+      const int horizontalGap = field.rect.left - label.rect.right;
+      if (field.rect.left < window.left + (window.right-window.left)/2 ||
+          fieldWidth < 70 || fieldWidth > 190 ||
+          fieldHeight < 15 || fieldHeight > 48 ||
+          std::abs(fieldCenterY - labelCenterY) > 28 ||
+          horizontalGap < -8 || horizontalGap > 440 ||
+          field.rect.left < window.left || field.rect.right > window.right ||
+          field.rect.top < window.top || field.rect.bottom > window.bottom)
+        continue;
+      const bool duplicate = std::any_of(row.begin(), row.end(),
+          [&](const VisibleControl& prior) {
+            return std::abs(prior.rect.left-field.rect.left)<=2 &&
+                std::abs(prior.rect.top-field.rect.top)<=2 &&
+                std::abs(prior.rect.right-field.rect.right)<=2 &&
+                std::abs(prior.rect.bottom-field.rect.bottom)<=2;
+          });
+      if (!duplicate) row.push_back(field);
+    }
+    *inputMatches = std::max(*inputMatches, row.size());
+    std::sort(row.begin(), row.end(), [](const VisibleControl& a,
+                                         const VisibleControl& b) {
+      return a.rect.left < b.rect.left;
+    });
+
+    for (size_t i=0; i<row.size(); ++i) {
+      for (size_t j=i+1; j<row.size(); ++j) {
+        const int leftY=(row[i].rect.top+row[i].rect.bottom)/2;
+        const int rightY=(row[j].rect.top+row[j].rect.bottom)/2;
+        const int gap=row[j].rect.left-row[i].rect.right;
+        if (std::abs(leftY-rightY)>8 || gap<0 || gap>30) continue;
+        const int pairCenterY=(leftY+rightY)/2;
+        const int score=std::abs(pairCenterY-labelCenterY)*100+
+            std::abs(gap-10)+std::abs(row[i].rect.left-label.rect.right);
+        pairs.push_back({score,row[i],row[j]});
+      }
+    }
+  }
+
+  if (pairs.empty()) return {};
+  std::sort(pairs.begin(),pairs.end(),[](const Candidate& a,const Candidate& b) {
+    return a.score < b.score;
+  });
+  return {pairs.front().left,pairs.front().right};
+}
+
 static bool SelectTeamRosterGeneral(const VisibleControl& control) {
   TEAM_ROSTER_ISSUE = L"classification-read";
   if (NormalizeReportLabel(Read031120Value(control)) == L"geral") return true;
@@ -99,17 +172,23 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
 
   Sleep(180);
   controls = ControlsWithMsaa(hwnd);
-  size_t dateLabels = 0;
-  const auto dates = FieldsForReportKey(controls,L"data",2,&dateLabels);
+  size_t dateLabels = 0, dateInputs = 0;
+  const auto dates = FindTeamRosterDatePair(
+      controls,window,&dateLabels,&dateInputs);
   if (dates.size()!=2) {
-    TEAM_ROSTER_ISSUE = L"date-pair:" + std::to_wstring(dates.size()) +
-        L":labels:" + std::to_wstring(dateLabels);
+    TEAM_ROSTER_ISSUE = L"date-pair:labels:" +
+        std::to_wstring(dateLabels) + L":same-row-inputs:" +
+        std::to_wstring(dateInputs);
     return false;
   }
 
   TEAM_ROSTER_ISSUE = L"date-from";
   if (!Fill031120Control(dates[0],values[0])) {
-    TEAM_ROSTER_ISSUE = L"date-from:" + REPORT_INPUT_ISSUE;
+    TEAM_ROSTER_ISSUE = L"date-from:" + REPORT_INPUT_ISSUE +
+        L":rect=" + std::to_wstring(dates[0].rect.left) + L"," +
+        std::to_wstring(dates[0].rect.top) + L"," +
+        std::to_wstring(dates[0].rect.right) + L"," +
+        std::to_wstring(dates[0].rect.bottom);
     return false;
   }
 
@@ -117,33 +196,40 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
   // first date. Reacquire both controls before touching the second endpoint;
   // never reuse a stale MSAA/UIA rectangle for Data final.
   controls = ControlsWithMsaa(hwnd);
-  size_t refreshedDateLabels = 0;
-  const auto refreshedDates = FieldsForReportKey(
-      controls,L"data",2,&refreshedDateLabels);
+  size_t refreshedDateLabels = 0, refreshedDateInputs = 0;
+  const auto refreshedDates = FindTeamRosterDatePair(
+      controls,window,&refreshedDateLabels,&refreshedDateInputs);
   if (refreshedDates.size()!=2) {
-    TEAM_ROSTER_ISSUE = L"date-pair-refresh:" +
-        std::to_wstring(refreshedDates.size()) + L":labels:" +
-        std::to_wstring(refreshedDateLabels);
+    TEAM_ROSTER_ISSUE = L"date-pair-refresh:labels:" +
+        std::to_wstring(refreshedDateLabels) + L":same-row-inputs:" +
+        std::to_wstring(refreshedDateInputs);
     return false;
   }
-  if (Read031120Value(refreshedDates[0]) != values[0]) {
-    TEAM_ROSTER_ISSUE = L"date-from-refresh-readback";
+  const std::wstring dateFromRead = Read031120Value(refreshedDates[0]);
+  if (dateFromRead != values[0]) {
+    TEAM_ROSTER_ISSUE = L"date-from-refresh-readback:" + dateFromRead;
     return false;
   }
 
   TEAM_ROSTER_ISSUE = L"date-to";
-  if (Read031120Value(refreshedDates[1]) != values[1] &&
+  const std::wstring dateToRead = Read031120Value(refreshedDates[1]);
+  if (dateToRead != values[1] &&
       !Fill031120Control(refreshedDates[1],values[1])) {
-    TEAM_ROSTER_ISSUE = L"date-to:" + REPORT_INPUT_ISSUE;
+    TEAM_ROSTER_ISSUE = L"date-to:" + REPORT_INPUT_ISSUE +
+        L":before=" + dateToRead +
+        L":rect=" + std::to_wstring(refreshedDates[1].rect.left) + L"," +
+        std::to_wstring(refreshedDates[1].rect.top) + L"," +
+        std::to_wstring(refreshedDates[1].rect.right) + L"," +
+        std::to_wstring(refreshedDates[1].rect.bottom);
     return false;
   }
 
   // Verify against a fresh accessibility snapshot, not the controls retained
   // before the date fields were edited.
   controls = ControlsWithMsaa(hwnd);
-  size_t verifiedDateLabels = 0;
-  const auto verifiedDates = FieldsForReportKey(
-      controls,L"data",2,&verifiedDateLabels);
+  size_t verifiedDateLabels = 0, verifiedDateInputs = 0;
+  const auto verifiedDates = FindTeamRosterDatePair(
+      controls,window,&verifiedDateLabels,&verifiedDateInputs);
   TEAM_ROSTER_ISSUE = L"verify-values";
   if (verifiedDates.size()!=2 ||
       NormalizeReportLabel(Read031120Value(classificationControl))!=L"geral" ||
@@ -151,7 +237,8 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
       Read031120Value(verifiedDates[1])!=values[1]) {
     TEAM_ROSTER_ISSUE = L"verify-values:date-fields:" +
         std::to_wstring(verifiedDates.size()) + L":labels:" +
-        std::to_wstring(verifiedDateLabels);
+        std::to_wstring(verifiedDateLabels) + L":same-row-inputs:" +
+        std::to_wstring(verifiedDateInputs);
     return false;
   }
 
