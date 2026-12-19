@@ -26,26 +26,26 @@ const prestacao = [
 ].join("\r\n");
 
 function run() {
-  const expectedPowerShell = "C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe";
+  const expectedPowerShell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
   assert.equal(
     resolvePowerShellExe(
-      { SystemRoot: "C:\\\\Windows" },
+      { SystemRoot: "C:\\Windows" },
       "x64",
       candidate => candidate === expectedPowerShell
     ),
     expectedPowerShell
   );
-  const expectedSysnative = "C:\\\\Windows\\\\Sysnative\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe";
+  const expectedSysnative = "C:\\Windows\\Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe";
   assert.equal(
     resolvePowerShellExe(
-      { SystemRoot: "C:\\\\Windows", PROCESSOR_ARCHITEW6432: "AMD64" },
+      { SystemRoot: "C:\\Windows", PROCESSOR_ARCHITEW6432: "AMD64" },
       "ia32",
       candidate => candidate === expectedSysnative
     ),
     expectedSysnative
   );
   assert.throws(
-    () => resolvePowerShellExe({ SystemRoot: "C:\\\\Windows" }, "x64", () => false),
+    () => resolvePowerShellExe({ SystemRoot: "C:\\Windows" }, "x64", () => false),
     /PowerShell não encontrado/
   );
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pcf-auto-"));
