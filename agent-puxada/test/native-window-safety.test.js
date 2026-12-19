@@ -214,9 +214,14 @@ assert.match(prestacaoSource, /SetPrestacaoOption\(hwnd,controls,L"mapasatualiza
 assert.match(prestacaoSource, /ReadPrestacaoRadioPixel/);
 assert.match(prestacaoSource, /GetPixel\(screen,centerX\+dx,centerY\+dy\)/);
 assert.match(prestacaoSource, /dark>=9/);
-assert.match(prestacaoSource, /SetPrestacaoRadioByPixel\(control,selected\)/);
+assert.match(prestacaoSource, /SetPrestacaoRadioByPixel\(pixelControl,selected\)/);
 assert.match(prestacaoSource, /geometryLiberados/);
 assert.match(prestacaoSource, /geometry:liberados-label/);
+assert.match(prestacaoSource, /FindPrestacaoLiberadosLabelAnchor/);
+assert.match(prestacaoSource, /control\.name\.find\(L"geometry:liberados"\)==0/);
+assert.match(prestacaoSource, /liberadosRadio && \(!setOk \|\| !readOk \|\| actual!=selected\)/);
+assert.match(prestacaoSource, /option-pixel-verify:/);
+
 assert.match(prestacaoSource, /label\.rect\.left-15/);
 assert.match(prestacaoSource, /IsPrestacaoOptionLabel/);
 assert.ok(prestacaoSource.includes("IsPrestacaoOptionLabel(label,key)"));
