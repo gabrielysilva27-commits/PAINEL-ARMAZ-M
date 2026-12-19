@@ -165,3 +165,5 @@ assert.match(homeTarget, /reldeprestacaodecontas/);
 assert.match(homeTarget, /030322/);
 assert.match(downloadWindows, /reldeprestacaodecontas/);
 assert.match(downloadWindows, /030322/);
+
+assert.match(prestacaoSource, /std::max\(0,static_cast<int>\(gap\)\)/);
