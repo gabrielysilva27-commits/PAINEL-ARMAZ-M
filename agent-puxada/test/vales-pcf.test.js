@@ -1,0 +1,73 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { preparePcfDocuments, moneyBR } = require("../lib/vales-pcf");
+
+const vales = [
+  "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
+  "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;77.143",
+  "531036;RJM5A09;1.808;Wellington Coutinho TEXEIRA;44,96;77.150"
+].join("\r\n");
+
+const team = [
+  "Mapa;Placa;Motorista;Nome Motorista;Ajudante 1;Nome Ajudante 1;Ajudante 2;Nome Ajudante 2",
+  "531058;LUK3A78;1015;LUCAS SOARES Pereira;2110;IVAN dos Santos Araujo;2101;Guilherme Chaves RAMOS",
+  "531036;RJM5A09;1808;Wellington Coutinho TEXEIRA;;;;"
+].join("\r\n");
+
+const prestacao = [
+  "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.058 de 18/12/2026 19/12/2026 Pag. 1",
+  "Conteudo do mapa 531058 - pagina 1",
+  "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.036 de 18/12/2026 19/12/2026 Pag. 2",
+  "Conteudo do mapa 531036 - pagina 2"
+].join("\r\n");
+
+function run() {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pcf-auto-"));
+  try {
+    const result = preparePcfDocuments({
+      report_date: "2026-12-18",
+      source_vales_batch_id: "vales-source",
+      source_team_batch_id: "team-source",
+      source_prestacao_batch_id: "prestacao-source"
+    }, {
+      vales: Buffer.from(vales, "latin1"),
+      team: Buffer.from(team, "latin1"),
+      prestacao: Buffer.from(prestacao, "latin1")
+    }, temp);
+
+    assert.equal(result.map_count, 2);
+    assert.equal(result.document_count, 3);
+    assert.equal(result.vale_total_cents, 16295);
+    assert.equal(result.assigned_total_cents, 16295);
+
+    const firstMap = result.documents.filter(item => item.map_number === "531058");
+    assert.equal(firstMap.length, 2);
+    assert.equal(firstMap.find(item => item.recipient_code === "2110").amount_cents, 5900);
+    assert.equal(firstMap.find(item => item.recipient_code === "2101").amount_cents, 5899);
+
+    const noHelpers = result.documents.find(item => item.map_number === "531036");
+    assert.equal(noHelpers.recipient_role, "Motorista");
+    assert.equal(noHelpers.recipient_code, "1808");
+    assert.equal(noHelpers.amount_cents, 4496);
+
+    for (const doc of result.documents) {
+      assert.equal(fs.readFileSync(doc.path).subarray(0, 8).toString("ascii"), "%PDF-1.4");
+      assert.equal(doc.page_count, 1);
+    }
+    assert.equal(moneyBR(5900), "59,00");
+    assert.equal(moneyBR(4496), "44,96");
+    console.log("Geração de PCFs por mapa, rateio e motorista sem ajudantes: OK");
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+try { run(); }
+catch (error) {
+  console.error(error);
+  process.exitCode = 1;
+}
