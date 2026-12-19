@@ -352,6 +352,10 @@ async function main() {
         for (const document of generated.documents) {
           const record = records.find(item=>item.file_name===document.file_name);
           if (!record || !record.id) throw new Error("Documento PCF sem identificador de controle: "+document.file_name);
+          if (record.status === "printed") {
+            log("PCF já enviado em tentativa anterior; reenvio bloqueado: mapa "+document.map_number+" · "+document.recipient_name+".");
+            continue;
+          }
           await controlTowerApi.updatePcfDocument({
             job_id:jobId,document_id:record.id,status:"printing"
           });
