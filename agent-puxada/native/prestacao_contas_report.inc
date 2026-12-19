@@ -103,7 +103,7 @@ static std::vector<VisibleControl> FindPrestacaoSingle(
       const int fieldY=(field.rect.top+field.rect.bottom)/2;
       const int gap=field.rect.left-label.rect.right;
       if(std::abs(fieldY-labelY)>28 || gap < -12 || gap > 260) continue;
-      matches.push_back({std::abs(fieldY-labelY)*100+std::max(0,gap),field});
+      matches.push_back({std::abs(fieldY-labelY)*100+std::max(0,static_cast<int>(gap)),field});
     }
   }
   if(matches.empty()) return {};
