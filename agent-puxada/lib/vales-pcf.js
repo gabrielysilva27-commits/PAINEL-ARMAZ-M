@@ -333,10 +333,30 @@ function preparePcfDocuments(input, buffers, rootDir) {
   };
 }
 
+function resolvePowerShellExe(env, architecture, fileExists) {
+  const environment = env || process.env;
+  const arch = architecture || process.arch;
+  const exists = fileExists || fs.existsSync;
+  const root = String(environment.SystemRoot || environment.windir || "C:\\Windows").replace(/[\\/]+$/, "");
+  const nativeDirectory = arch === "ia32" && environment.PROCESSOR_ARCHITEW6432
+    ? "Sysnative"
+    : "System32";
+  const executable = "WindowsPowerShell\\v1.0\\powershell.exe";
+  const candidates = [
+    path.win32.join(root, nativeDirectory, executable),
+    path.win32.join(root, "System32", executable)
+  ];
+  for (const candidate of candidates) {
+    if (exists(candidate)) return candidate;
+  }
+  throw new Error("PowerShell não encontrado no Windows ADM. Caminhos verificados: " + candidates.join(" | "));
+}
+
 function detectDefaultPrinter() {
   if (process.platform !== "win32") throw new Error("Impressão automática exige Windows no computador ADM.");
+  const powershell = resolvePowerShellExe();
   const script = "$p=Get-CimInstance Win32_Printer | Where-Object { $_.Default -eq $true } | Select-Object -First 1 -ExpandProperty Name; if($p){$p}";
-  const printer = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+  const printer = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
     windowsHide: true, encoding: "utf8", timeout: 15000
   }).trim();
   if (!printer) throw new Error("Nenhuma impressora padrão está configurada no Windows ADM. Defina a impressora padrão e tente novamente.");
@@ -360,7 +380,7 @@ async function ensureSumatra(rootDir) {
     "$f=Get-ChildItem -LiteralPath '" + folder.replace(/'/g, "''") + "' -Filter 'SumatraPDF*.exe' | Select-Object -First 1; " +
     "if(-not $f){throw 'SumatraPDF.exe não encontrado no pacote'}; Copy-Item -LiteralPath $f.FullName -Destination '" +
     exe.replace(/'/g, "''") + "' -Force";
-  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
+  execFileSync(resolvePowerShellExe(), ["-NoProfile", "-NonInteractive", "-Command", command], {
     windowsHide: true, encoding: "utf8", timeout: 60000
   });
   if (!fs.existsSync(exe)) throw new Error("SumatraPDF não foi instalado no diretório local do agente.");
@@ -399,6 +419,7 @@ async function printDocuments(documents, rootDir) {
 module.exports = {
   preparePcfDocuments,
   printDocuments,
+  resolvePowerShellExe,
   readVales,
   readTeam,
   extractPromaxPages,
