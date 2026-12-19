@@ -4,6 +4,7 @@ const path = require("path");
 
 const { AgentApi } = require("./lib/api");
 const { ControlTowerApi } = require("./lib/control-tower");
+const valesPcf = require("./lib/vales-pcf");
 const { loadAgentToken } = require("./lib/secrets");
 const { parse020501 } = require("./lib/csv020501");
 const { parse031120 } = require("./lib/pull031120");
@@ -237,7 +238,7 @@ async function main() {
     const jobId = towerJob && towerJob.id;
     if (!jobId) return;
     const input = towerJob.input && typeof towerJob.input === "object" ? towerJob.input : {};
-    if (!["03.05.26","03.11.29","03.03.22"].includes(input.routine_code)) {
+    if (!["03.05.26","03.11.29","03.03.22","PCF_PRINT"].includes(input.routine_code)) {
       await controlTowerApi.fail({ job_id:jobId, error:"Rotina não suportada por esta versão do agente." }).catch(()=>{});
       log("Control Tower: tarefa recusada por código de rotina não suportado.", true);
       return;
@@ -272,8 +273,121 @@ async function main() {
 
       const routineCode = input.routine_code;
       const routineName = routineCode === "03.05.26" ? "Relatório de Vales"
-        : routineCode === "03.11.29" ? "Escala de Equipe" : "Relatório de Prestação de Contas";
+        : routineCode === "03.11.29" ? "Escala de Equipe"
+          : routineCode === "03.03.22" ? "Relatório de Prestação de Contas"
+            : "Geração e impressão automática dos PCFs";
       log("Control Tower: iniciando "+routineCode+" — "+routineName+" ("+reportDate+").");
+
+      if (routineCode === "PCF_PRINT") {
+        const source = await controlTowerApi.preparePcfSources({ job_id:jobId });
+        const sources = source && source.sources || {};
+        if (!sources.vales?.signed_url || !sources.team?.signed_url || !sources.prestacao?.signed_url) {
+          throw new Error("A Control Tower não retornou os três relatórios de origem necessários para os PCFs.");
+        }
+        const downloaded = await Promise.all([
+          controlTowerApi.downloadSigned(sources.vales.signed_url),
+          controlTowerApi.downloadSigned(sources.team.signed_url),
+          controlTowerApi.downloadSigned(sources.prestacao.signed_url)
+        ]);
+        const generated = valesPcf.preparePcfDocuments(input, {
+          vales:downloaded[0], team:downloaded[1], prestacao:downloaded[2]
+        }, ROOT);
+        await controlTowerApi.heartbeat({
+          job_id:jobId,
+          progress:{
+            stage:"pcf-generated",
+            message:generated.document_count+" PCFs gerados para "+generated.map_count+" mapas do relatório 03.05.26.",
+            routine_code:routineCode,
+            report_date:reportDate,
+            document_count:generated.document_count,
+            map_count:generated.map_count,
+            total_cents:generated.vale_total_cents
+          }
+        });
+
+        const uploaded = [];
+        for (const document of generated.documents) {
+          const bytes = fs.readFileSync(document.path);
+          const prepared = await controlTowerApi.prepareUpload({
+            job_id:jobId,
+            file_name:document.file_name,
+            content_type:"application/pdf"
+          });
+          await controlTowerApi.uploadSigned(prepared,bytes);
+          uploaded.push({
+            path:prepared.path,
+            file_name:document.file_name,
+            content_type:"application/pdf",
+            map_number:document.map_number,
+            vale_references:document.vale_references,
+            plate:document.plate,
+            driver_code:document.driver_code,
+            driver_name:document.driver_name,
+            recipient_code:document.recipient_code,
+            recipient_name:document.recipient_name,
+            recipient_role:document.recipient_role,
+            amount_cents:document.amount_cents,
+            page_count:document.page_count
+          });
+        }
+
+        const registered = await controlTowerApi.registerPcfDocuments({
+          job_id:jobId,
+          prestacao_batch_id:input.source_prestacao_batch_id,
+          output:{
+            report_date:reportDate,
+            map_count:generated.map_count,
+            document_count:generated.document_count,
+            vale_total_cents:generated.vale_total_cents,
+            maps:generated.maps
+          },
+          documents:uploaded
+        });
+        const records = Array.isArray(registered.documents) ? registered.documents : [];
+        if (records.length !== generated.documents.length) {
+          throw new Error("A Control Tower não confirmou todos os documentos PCF gerados.");
+        }
+
+        let printer = "";
+        for (const document of generated.documents) {
+          const record = records.find(item=>item.file_name===document.file_name);
+          if (!record || !record.id) throw new Error("Documento PCF sem identificador de controle: "+document.file_name);
+          await controlTowerApi.updatePcfDocument({
+            job_id:jobId,document_id:record.id,status:"printing"
+          });
+          try {
+            const sent = await valesPcf.printDocuments([document],ROOT);
+            printer = sent.printer || printer;
+            await controlTowerApi.updatePcfDocument({
+              job_id:jobId,document_id:record.id,status:"printed",print_target:printer
+            });
+            log("PCF enviado à impressora: mapa "+document.map_number+" · "+document.recipient_name+
+              " · R$ "+valesPcf.moneyBR(document.amount_cents)+".");
+          } catch (printError) {
+            await controlTowerApi.updatePcfDocument({
+              job_id:jobId,document_id:record.id,status:"failed",
+              error_message:printError && printError.message ? printError.message : String(printError)
+            }).catch(()=>{});
+            throw printError;
+          }
+        }
+        await controlTowerApi.finishPcfJob({
+          job_id:jobId,
+          printer,
+          output:{
+            report_date:reportDate,
+            map_count:generated.map_count,
+            document_count:generated.document_count,
+            vale_total_cents:generated.vale_total_cents,
+            printed_count:generated.document_count,
+            stage:"submitted-to-printer",
+            maps:generated.maps
+          }
+        });
+        log("Control Tower: "+generated.document_count+" PCFs enviados à impressora padrão ("+printer+").");
+        return;
+      }
+
       const result = routineCode === "03.05.26"
         ? await promax.export030526(towerJob,config,ROOT)
         : routineCode === "03.11.29"
