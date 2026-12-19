@@ -526,7 +526,9 @@ static BOOL CALLBACK FindTarget(HWND hwnd, LPARAM raw) {
       normalizedTitle.find(L"relatoriodevales") != std::wstring::npos ||
       normalizedTitle.find(L"030526") != std::wstring::npos ||
       normalizedTitle.find(L"escaladeequipe") != std::wstring::npos ||
-      normalizedTitle.find(L"031129") != std::wstring::npos;
+      normalizedTitle.find(L"031129") != std::wstring::npos ||
+      normalizedTitle.find(L"reldeprestacaodecontas") != std::wstring::npos ||
+      normalizedTitle.find(L"030322") != std::wstring::npos;
   if (target->home && controlTowerReportWindow) return TRUE;
 
   // A second Edge window can also contain a Promax tab (including an old
@@ -2423,6 +2425,8 @@ static BOOL CALLBACK FindReportForDownload(HWND hwnd, LPARAM raw) {
       normalized.find(L"030526") != std::wstring::npos ||
       normalized.find(L"escaladeequipe") != std::wstring::npos ||
       normalized.find(L"031129") != std::wstring::npos ||
+      normalized.find(L"reldeprestacaodecontas") != std::wstring::npos ||
+      normalized.find(L"030322") != std::wstring::npos ||
       name.find(L".csv") != std::wstring::npos ||
       name.find(L".pdf") != std::wstring::npos)
     reinterpret_cast<std::vector<HWND>*>(raw)->push_back(hwnd);

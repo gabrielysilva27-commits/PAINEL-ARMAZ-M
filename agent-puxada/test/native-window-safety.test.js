@@ -160,3 +160,8 @@ assert.match(source, /csv030322/);
 assert.match(source, /pdf030322/);
 assert.match(promaxSource, /async function export030322/);
 assert.match(promaxSource, /map_status:"Liberados"/);
+
+assert.match(homeTarget, /reldeprestacaodecontas/);
+assert.match(homeTarget, /030322/);
+assert.match(downloadWindows, /reldeprestacaodecontas/);
+assert.match(downloadWindows, /030322/);
