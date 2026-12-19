@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.270
+Versão do agente: 3.2.271
 
 ## Atualização automática
 
@@ -113,3 +113,10 @@ A primeira rotina suportada é **03.05.26 — Relatório de Vales**:
 O arquivo bruto é enviado ao armazenamento privado da CONTROL TOWER. Esta primeira etapa **não cruza equipes, não desmembra os vales e não imprime documentos finais**. O cabeçalho e a estrutura do relatório serão homologados com a primeira exportação real, antes da próxima rotina.
 
 A tarefa só é executada quando o desktop está desbloqueado e inativo pelo período de segurança já utilizado pelo agente. A mesma instalação e os mesmos tokens do PC ADM e PC Logística são reaproveitados.
+
+
+## Correções da versão 3.2.271
+
+- A captura de download do Edge também procura as barras de exportação das rotinas 03.05.26 e 03.11.29.
+- A falha de captura registra os nomes de arquivos recentes localizados nas pastas verificadas.
+- A rotina 03.11.29 atualiza a árvore de acessibilidade entre o preenchimento da Data inicial e da Data final e valida os dois campos com uma leitura nova antes de visualizar.

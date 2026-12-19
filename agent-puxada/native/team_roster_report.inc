@@ -109,13 +109,45 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
 
   TEAM_ROSTER_ISSUE = L"date-from";
   if (!Fill031120Control(dates[0],values[0])) return false;
-  TEAM_ROSTER_ISSUE = L"date-to";
-  if (!Fill031120Control(dates[1],values[1])) return false;
 
+  // Promax can rebuild the IE-mode accessibility tree after committing the
+  // first date. Reacquire both controls before touching the second endpoint;
+  // never reuse a stale MSAA/UIA rectangle for Data final.
+  controls = ControlsWithMsaa(hwnd);
+  size_t refreshedDateLabels = 0;
+  const auto refreshedDates = FieldsForReportKey(
+      controls,L"data",2,&refreshedDateLabels);
+  if (refreshedDates.size()!=2) {
+    TEAM_ROSTER_ISSUE = L"date-pair-refresh:" +
+        std::to_wstring(refreshedDates.size()) + L":labels:" +
+        std::to_wstring(refreshedDateLabels);
+    return false;
+  }
+  if (Read031120Value(refreshedDates[0]) != values[0]) {
+    TEAM_ROSTER_ISSUE = L"date-from-refresh-readback";
+    return false;
+  }
+
+  TEAM_ROSTER_ISSUE = L"date-to";
+  if (Read031120Value(refreshedDates[1]) != values[1] &&
+      !Fill031120Control(refreshedDates[1],values[1])) return false;
+
+  // Verify against a fresh accessibility snapshot, not the controls retained
+  // before the date fields were edited.
+  controls = ControlsWithMsaa(hwnd);
+  size_t verifiedDateLabels = 0;
+  const auto verifiedDates = FieldsForReportKey(
+      controls,L"data",2,&verifiedDateLabels);
   TEAM_ROSTER_ISSUE = L"verify-values";
-  if (NormalizeReportLabel(Read031120Value(classificationControl))!=L"geral" ||
-      Read031120Value(dates[0])!=values[0] ||
-      Read031120Value(dates[1])!=values[1]) return false;
+  if (verifiedDates.size()!=2 ||
+      NormalizeReportLabel(Read031120Value(classificationControl))!=L"geral" ||
+      Read031120Value(verifiedDates[0])!=values[0] ||
+      Read031120Value(verifiedDates[1])!=values[1]) {
+    TEAM_ROSTER_ISSUE = L"verify-values:date-fields:" +
+        std::to_wstring(verifiedDates.size()) + L":labels:" +
+        std::to_wstring(verifiedDateLabels);
+    return false;
+  }
 
   const auto finalControls = ControlsWithMsaa(hwnd);
   const VisibleControl* visualize = nullptr;

@@ -2286,12 +2286,14 @@ async function export030526(job, config, rootDir) {
     }
   }
 
+  const recentFiles = recentDownloadNames(since);
   throw new Error(
     "030526_EXPORT_NOT_FOUND: os filtros foram preenchidos e enviados para Visualizar, " +
     "mas nenhum CSV/PDF novo foi capturado. CSV=" +
     String(csvClickError && csvClickError.message || "download não localizado") +
     "; PDF=" + String(pdfClickError && pdfClickError.message || "download não localizado") +
-    ". Precisamos conferir a tela de resultado do relatório no Promax."
+    "; arquivos recentes=" + (recentFiles.length ? recentFiles.join(", ") : "nenhum") +
+    ". O agente verificou as pastas de download conhecidas; confira a saída de exportação do Promax."
   );
 }
 
@@ -2369,9 +2371,11 @@ async function export031129(job, config, rootDir) {
   }
 
   if (!candidate) {
+    const recentFiles = recentDownloadNames(since);
     throw new Error(
       "031129_CSV_NOT_CAPTURED: a rotina foi visualizada, mas o CSV não foi localizado. " +
-      String(csvClickError && csvClickError.message || "Download não localizado.")
+      String(csvClickError && csvClickError.message || "Download não localizado.") +
+      "; arquivos recentes=" + (recentFiles.length ? recentFiles.join(", ") : "nenhum")
     );
   }
 

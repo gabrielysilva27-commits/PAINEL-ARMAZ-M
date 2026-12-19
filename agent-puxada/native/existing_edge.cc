@@ -2322,12 +2322,19 @@ static BOOL CALLBACK FindReportForDownload(HWND hwnd, LPARAM raw) {
   GetWindowTextW(hwnd, title, 512);
   std::wstring name(title);
   std::transform(name.begin(), name.end(), name.begin(), towlower);
+  const std::wstring normalized = NormalizeProbeLabel(title);
   if ((name.find(L"movimenta") != std::wstring::npos && name.find(L"estoque") != std::wstring::npos) ||
       name.find(L"planilha de acompanhamento") != std::wstring::npos ||
       name.find(L"03.11.20") != std::wstring::npos ||
       name.find(L"ocp carregamento") != std::wstring::npos ||
       name.find(L"03.02.36.01") != std::wstring::npos ||
-      name.find(L"resumo f") != std::wstring::npos)
+      name.find(L"resumo f") != std::wstring::npos ||
+      normalized.find(L"relatoriodevales") != std::wstring::npos ||
+      normalized.find(L"030526") != std::wstring::npos ||
+      normalized.find(L"escaladeequipe") != std::wstring::npos ||
+      normalized.find(L"031129") != std::wstring::npos ||
+      name.find(L".csv") != std::wstring::npos ||
+      name.find(L".pdf") != std::wstring::npos)
     reinterpret_cast<std::vector<HWND>*>(raw)->push_back(hwnd);
   return TRUE;
 }

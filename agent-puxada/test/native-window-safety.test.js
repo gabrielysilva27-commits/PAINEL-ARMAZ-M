@@ -43,6 +43,36 @@ assert.match(pointProbe, /ElementFromPoint/);
 assert.match(pointProbe, /GetShortcutPushButtonRect\(automation, element, &rect\)/);
 assert.doesNotMatch(pointProbe, /ClickPoint|SendInput|Key\(/);
 
+// The Control Tower reports need their own Edge download bars included in the
+// native Save dialog scan, or the agent clicks Export but never confirms Save.
+const downloadWindows = section("static BOOL CALLBACK FindReportForDownload", "static bool ClickPdfViewerSave");
+assert.match(downloadWindows, /NormalizeProbeLabel\(title\)/);
+assert.match(downloadWindows, /relatoriodevales/);
+assert.match(downloadWindows, /030526/);
+assert.match(downloadWindows, /escaladeequipe/);
+assert.match(downloadWindows, /031129/);
+assert.match(downloadWindows, /name.find\(L"\\.csv"\)/);
+assert.match(downloadWindows, /name.find\(L"\\.pdf"\)/);
+
+const saveDialog = section("static std::wstring SaveDialog", "static napi_value Act");
+assert.match(saveDialog, /EnumWindows\(FindReportForDownload/);
+assert.match(saveDialog, /InvokeDownloadBarSave/);
+assert.match(saveDialog, /ClickPdfViewerSave/);
+
+const rosterSource = fs.readFileSync(
+  path.join(__dirname, "..", "native", "team_roster_report.inc"),
+  "utf8"
+);
+assert.match(rosterSource, /refreshedDateLabels/);
+assert.match(rosterSource, /date-pair-refresh/);
+assert.match(rosterSource, /verifiedDates/);
+
+const promaxSource = fs.readFileSync(
+  path.join(__dirname, "..", "lib", "promax.js"),
+  "utf8"
+);
+assert.match(promaxSource, /recentDownloadNames\(since\)/);
+
 const shortcutSetter = section("static bool SetShortcutValue", "static bool InvokeShortcutButton");
 assert.match(shortcutSetter, /UIA_ValuePatternId/);
 assert.match(shortcutSetter, /UIA_LegacyIAccessiblePatternId/);
