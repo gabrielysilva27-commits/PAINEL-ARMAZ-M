@@ -129,7 +129,7 @@ static bool PrestacaoIsCheck(const VisibleControl& c) {
 
 static bool FindPrestacaoOption(
     const std::vector<VisibleControl>& controls,const wchar_t* key,
-    bool radio,VisibleControl* chosen) {
+    bool radio,const RECT& window,VisibleControl* chosen) {
   if(!chosen) return false;
   auto matchesType=[&](const VisibleControl& c) {
     return radio?PrestacaoIsRadio(c):PrestacaoIsCheck(c);
@@ -157,14 +157,47 @@ static bool FindPrestacaoOption(
       if(score<best) { best=score; *chosen=candidate; found=true; }
     }
   }
-  return found;
+  if(found) return true;
+
+  // This Promax screen does not always expose the option circles in UIA/MSAA.
+  // Use only the fixed, screenshot-verified hit points as a last resort.
+  // SelectOCPOption/ReadOCPOptionState still require the hit point to resolve
+  // to the expected native radio/checkbox role and verify the final state.
+  const int width=window.right-window.left;
+  const int height=window.bottom-window.top;
+  if(width<700 || height<500) return false;
+  double xRatio=0.0,yRatio=0.0;
+  if(radio && std::wstring(key)==L"liberados") {
+    xRatio=0.109; yRatio=0.633;
+  } else if(!radio) {
+    xRatio=0.260;
+    const std::wstring option(key);
+    if(option==L"listadescartavel") yRatio=0.540;
+    else if(option==L"listaprodutos") yRatio=0.579;
+    else if(option==L"somenteresumo") yRatio=0.618;
+    else if(option==L"mapasatualizados") yRatio=0.659;
+    else return false;
+  } else {
+    return false;
+  }
+  const int centerX=window.left+static_cast<int>(width*xRatio+0.5);
+  const int centerY=window.top+static_cast<int>(height*yRatio+0.5);
+  if(centerX<window.left || centerX>=window.right ||
+     centerY<window.top || centerY>=window.bottom) return false;
+  *chosen=VisibleControl{
+    radio?UIA_RadioButtonControlTypeId:UIA_CheckBoxControlTypeId,
+    L"geometry:"+std::wstring(key),
+    {centerX-7,centerY-7,centerX+7,centerY+7},
+    radio?ROLE_SYSTEM_RADIOBUTTON:ROLE_SYSTEM_CHECKBUTTON
+  };
+  return true;
 }
 
 static bool SetPrestacaoOption(
     HWND hwnd,const std::vector<VisibleControl>& controls,
-    const wchar_t* label,bool radio,bool selected) {
+    const wchar_t* label,bool radio,bool selected,const RECT& window) {
   VisibleControl control={};
-  if(!FindPrestacaoOption(controls,label,radio,&control)) {
+  if(!FindPrestacaoOption(controls,label,radio,window,&control)) {
     PRESTACAO_CONTAS_ISSUE=L"option-not-found:"+std::wstring(label);
     return false;
   }
@@ -205,7 +238,7 @@ static bool FillPrestacaoContas(HWND hwnd,const std::wstring* values) {
 
   // Select only the requested controls. The labels are checked independently;
   // a similarly positioned option from another group is never substituted.
-  if(!SetPrestacaoOption(hwnd,controls,L"liberados",true,true)) return false;
+  if(!SetPrestacaoOption(hwnd,controls,L"liberados",true,true,window)) return false;
   if(!SetPrestacaoOption(hwnd,controls,L"listadescartavel",false,false)) return false;
   if(!SetPrestacaoOption(hwnd,controls,L"listaprodutos",false,true)) return false;
   if(!SetPrestacaoOption(hwnd,controls,L"somenteresumo",false,false)) return false;
@@ -281,9 +314,9 @@ static bool FillPrestacaoContas(HWND hwnd,const std::wstring* values) {
   const wchar_t* checkLabels[]={L"listadescartavel",L"listaprodutos",L"somenteresumo",L"mapasatualizados"};
   const bool checkValues[]={false,true,false,true};
   for(size_t i=0;i<4;++i) {
-    if(!SetPrestacaoOption(hwnd,controls,checkLabels[i],false,checkValues[i])) return false;
+    if(!SetPrestacaoOption(hwnd,controls,checkLabels[i],false,checkValues[i],window)) return false;
   }
-  if(!SetPrestacaoOption(hwnd,controls,L"liberados",true,true)) return false;
+  if(!SetPrestacaoOption(hwnd,controls,L"liberados",true,true,window)) return false;
 
   std::vector<VisibleControl> mapPair,caixaPair;
   if(!locatePair(L"mapa",&mapPair) || !locatePair(L"caixa",&caixaPair)) return false;

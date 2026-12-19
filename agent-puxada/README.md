@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.277
+Versão do agente: 3.2.278
 
 ## Atualização automática
 
@@ -159,3 +159,10 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 - A detecção da janela 03.03.22 reconhece o título real do Promax, que exibe "Rel. de Prestação de Contas" (abreviado com ponto), além da forma extensa e do código.
 - A identificação da janela também aceita IEFrame, quando o modo do navegador expõe esse tipo de janela.
 - A exclusão de janelas de relatório da busca da página inicial e o detector de janelas de download reconhecem a mesma abreviação.
+
+
+## Correções da versão 3.2.278
+
+- Corrige a seleção do rádio **Liberados** e dos checkboxes da 03.03.22 quando o Promax omite esses controles da árvore UIA/MSAA.
+- Adiciona fallback de coordenadas relativas à janela, limitado aos cinco pontos confirmados pela imagem; o clique só é aceito quando o controle é identificado como rádio/checkbox e o estado final é lido e confirmado.
+- Amplia as tentativas de leitura do atalho 03.03.22 para permitir que os controles carreguem antes da seleção.

@@ -2620,7 +2620,7 @@ static napi_value Act(napi_env env, napi_callback_info info) {
             if (!FocusWindow(candidate)) continue;
             // The Promax home shortcut can appear asynchronously after the IE-mode tab activates.
             // Retry discovery for the 02.05.01 route only; other reports keep their existing timing.
-            const int shortcutControlAttempts = (stage == L"shortcut" || stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut030526" || stage == L"shortcut031129") ? 12 : 1;
+            const int shortcutControlAttempts = (stage == L"shortcut" || stage == L"shortcut03023601" || stage == L"shortcut030519" || stage == L"shortcut030526" || stage == L"shortcut031129" || stage == L"shortcut030322") ? 12 : 1;
             bool shortcutOpened = false;
             for (int attempt = 0; attempt < shortcutControlAttempts; ++attempt) {
               const ShortcutControls controls = FindShortcutControls(candidate);

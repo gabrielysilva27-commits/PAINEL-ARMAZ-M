@@ -186,3 +186,16 @@ assert.match(prestacaoSource, /rel\\.deprestacaodecontas/);
 assert.match(homeTarget, /rel\\.deprestacaodecontas/);
 assert.match(downloadWindows, /rel\\.deprestacaodecontas/);
 assert.match(prestacaoSource, /windowClass != L"IEFrame"/);
+
+
+// 03.03.22: the report form can omit radio/checkbox nodes from the UIA tree.
+// Geometry fallbacks must be constrained to the screenshot-confirmed controls
+// and retain native role/state verification before and after any click.
+assert.match(prestacaoSource, /xRatio=0\.109; yRatio=0\.633/);
+assert.match(prestacaoSource, /xRatio=0\.260/);
+assert.match(prestacaoSource, /option==L"listadescartavel".*yRatio=0\.540/s);
+assert.match(prestacaoSource, /option==L"listaprodutos".*yRatio=0\.579/s);
+assert.match(prestacaoSource, /option==L"somenteresumo".*yRatio=0\.618/s);
+assert.match(prestacaoSource, /option==L"mapasatualizados".*yRatio=0\.659/s);
+assert.match(prestacaoSource, /ReadOCPOptionState\(hwnd,control,&actual\)/);
+assert.match(source, /stage == L"shortcut030322"\) \? 12 : 1/);
