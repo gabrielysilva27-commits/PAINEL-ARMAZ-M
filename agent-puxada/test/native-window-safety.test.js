@@ -214,7 +214,7 @@ assert.match(prestacaoSource, /SetPrestacaoOption\(hwnd,controls,L"mapasatualiza
 assert.match(prestacaoSource, /ReadPrestacaoRadioPixel/);
 assert.match(prestacaoSource, /GetPixel\(screen,centerX\+dx,centerY\+dy\)/);
 assert.match(prestacaoSource, /dark>=9/);
-assert.match(prestacaoSource, /SetPrestacaoRadioByPixel\(control,selected\)/);
+assert.match(prestacaoSource, /SetPrestacaoRadioByPixel\(pixelControl,selected\)/);
 assert.match(prestacaoSource, /geometryLiberados/);
 assert.match(prestacaoSource, /geometry:liberados-label/);
 assert.match(prestacaoSource, /FindPrestacaoLiberadosLabelAnchor/);
