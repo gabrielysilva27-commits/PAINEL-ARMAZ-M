@@ -214,3 +214,10 @@ assert.match(prestacaoSource, /geometryLiberados/);
 assert.match(prestacaoSource, /radio-pixel-verify-failed:before-dark=/);
 assert.match(prestacaoSource, /after-dark=/);
 assert.match(prestacaoSource, /center=/);
+
+assert.match(prestacaoSource, /xRatio=0\.1115; yRatio=0\.6252/);
+assert.match(prestacaoSource, /xRatio=0\.2625/);
+assert.match(prestacaoSource, /option==L"listadescartavel".*yRatio=0\.5355/s);
+assert.match(prestacaoSource, /option==L"listaprodutos".*yRatio=0\.5745/s);
+assert.match(prestacaoSource, /option==L"somenteresumo".*yRatio=0\.6135/s);
+assert.match(prestacaoSource, /option==L"mapasatualizados".*yRatio=0\.6545/s);

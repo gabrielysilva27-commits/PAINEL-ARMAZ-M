@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.280
+Versão do agente: 3.2.281
 
 ## Atualização automática
 
@@ -178,3 +178,10 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 
 - Acrescenta diagnóstico ao fallback visual de Mapas Liberados: contagem de pixels escuros antes/depois, quantidade de amostras válidas e coordenada central usada.
 - Não altera a seleção se o estado não puder ser lido e confirmado; o erro passa a permitir distinguir deslocamento de clique e critério de leitura.
+
+
+## Correções da versão 3.2.281
+
+- Corrige o deslocamento do fallback geométrico da tela 03.03.22 após diagnóstico real do ADM: o ponto anterior era aproximadamente 3 px à esquerda e 6 px abaixo do centro do rádio Liberados.
+- Ajusta as posições relativas do rádio e dos quatro checkboxes para a moldura real do navegador observada no diagnóstico.
+- Mantém a leitura de pixels antes/depois do clique e o registro de coordenadas/amostras para confirmar o estado.

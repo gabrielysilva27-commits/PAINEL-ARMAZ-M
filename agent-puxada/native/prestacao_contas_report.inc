@@ -168,14 +168,14 @@ static bool FindPrestacaoOption(
   if(width<700 || height<500) return false;
   double xRatio=0.0,yRatio=0.0;
   if(radio && std::wstring(key)==L"liberados") {
-    xRatio=0.109; yRatio=0.633;
+    xRatio=0.1115; yRatio=0.6252;
   } else if(!radio) {
-    xRatio=0.260;
+    xRatio=0.2625;
     const std::wstring option(key);
-    if(option==L"listadescartavel") yRatio=0.540;
-    else if(option==L"listaprodutos") yRatio=0.579;
-    else if(option==L"somenteresumo") yRatio=0.618;
-    else if(option==L"mapasatualizados") yRatio=0.659;
+    if(option==L"listadescartavel") yRatio=0.5355;
+    else if(option==L"listaprodutos") yRatio=0.5745;
+    else if(option==L"somenteresumo") yRatio=0.6135;
+    else if(option==L"mapasatualizados") yRatio=0.6545;
     else return false;
   } else {
     return false;
