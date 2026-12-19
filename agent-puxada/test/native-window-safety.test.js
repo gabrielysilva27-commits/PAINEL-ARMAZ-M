@@ -66,6 +66,15 @@ const rosterSource = fs.readFileSync(
 assert.match(rosterSource, /refreshedDateLabels/);
 assert.match(rosterSource, /date-pair-refresh/);
 assert.match(rosterSource, /verifiedDates/);
+assert.ok(rosterSource.includes('TEAM_ROSTER_ISSUE = L"date-to:" + REPORT_INPUT_ISSUE;'));
+const reportInput = section("static IUIAutomationElement* FindReportInputElement", "static bool ReadMsaaOptionState");
+assert.match(reportInput, /get_ControlViewWalker/);
+assert.match(reportInput, /GetParentElement/);
+assert.match(reportInput, /UIA_EditControlTypeId/);
+assert.match(reportInput, /ROLE_SYSTEM_TEXT/);
+assert.match(reportInput, /editable-parent-found/);
+assert.match(reportInput, /uia-value-pattern-unavailable/);
+assert.match(reportInput, /keyboard-click-failed/);
 
 const promaxSource = fs.readFileSync(
   path.join(__dirname, "..", "lib", "promax.js"),

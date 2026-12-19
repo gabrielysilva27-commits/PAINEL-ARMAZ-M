@@ -81,7 +81,7 @@ Logs:
 - app\logs\agent.log
 - app\logs\iedriver.log
 
-Versão do agente: 3.2.271
+Versão do agente: 3.2.272
 
 ## Atualização automática
 
@@ -120,3 +120,9 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 - A captura de download do Edge também procura as barras de exportação das rotinas 03.05.26 e 03.11.29.
 - A falha de captura registra os nomes de arquivos recentes localizados nas pastas verificadas.
 - A rotina 03.11.29 atualiza a árvore de acessibilidade entre o preenchimento da Data inicial e da Data final e valida os dois campos com uma leitura nova antes de visualizar.
+
+
+## Correções da versão 3.2.272
+
+- As datas da Escala de Equipe são lidas e preenchidas por meio do elemento UIA/MSAA editável ascendente, não apenas do fragmento retornado pelo ponto central.
+- A rotina registra a etapa específica que falhou ao preencher ou confirmar Data inicial/Data final, para evitar um erro genérico sem evidência.

@@ -1522,25 +1522,80 @@ static bool FillReport(HWND hwnd, const std::wstring* values) {
   return ClickControl(*visualize);
 }
 
-// Verify the displayed values through UI Automation before generating a report.
+// IE Mode may return a nested text fragment for a date field's center point.
+// Walk to the actual editable UIA/MSAA parent before reading or setting its value.
+static thread_local std::wstring REPORT_INPUT_ISSUE;
+
+static IUIAutomationElement* FindReportInputElement(
+    IUIAutomation* automation, const VisibleControl& control) {
+  REPORT_INPUT_ISSUE = L"element-from-point";
+  if (!automation) return nullptr;
+  const POINT point = {
+    (control.rect.left + control.rect.right) / 2,
+    (control.rect.top + control.rect.bottom) / 2
+  };
+  IUIAutomationElement* current = nullptr;
+  if (FAILED(automation->ElementFromPoint(point, &current)) || !current)
+    return nullptr;
+
+  IUIAutomationTreeWalker* walker = nullptr;
+  automation->get_ControlViewWalker(&walker);
+  IUIAutomationElement* matched = nullptr;
+  for (int depth = 0; current && depth <= 8; ++depth) {
+    CONTROLTYPEID type = 0;
+    VARIANT role; VariantInit(&role);
+    RECT bounds = {};
+    current->get_CurrentControlType(&type);
+    current->GetCurrentPropertyValue(UIA_LegacyIAccessibleRolePropertyId, &role);
+    current->get_CurrentBoundingRectangle(&bounds);
+    const bool textRole = role.vt == VT_I4 &&
+        (role.lVal == ROLE_SYSTEM_TEXT || role.lVal == ROLE_SYSTEM_COMBOBOX);
+    const bool editable = type == UIA_EditControlTypeId ||
+        type == UIA_ComboBoxControlTypeId || textRole;
+    const bool containsPoint = bounds.left <= point.x && point.x <= bounds.right &&
+        bounds.top <= point.y && point.y <= bounds.bottom;
+    VariantClear(&role);
+    if (editable && containsPoint) {
+      matched = current;
+      current = nullptr;
+      REPORT_INPUT_ISSUE = L"editable-parent-found";
+      break;
+    }
+    if (!walker) break;
+    IUIAutomationElement* parent = nullptr;
+    if (FAILED(walker->GetParentElement(current, &parent)) || !parent) break;
+    current->Release();
+    current = parent;
+  }
+  if (current) current->Release();
+  if (walker) walker->Release();
+  if (!matched && REPORT_INPUT_ISSUE == L"element-from-point")
+    REPORT_INPUT_ISSUE = L"editable-parent-not-found";
+  return matched;
+}
+
+// Verify displayed values through the resolved editable accessibility element.
 static std::wstring Read031120Value(const VisibleControl& control) {
   IUIAutomation* automation = nullptr;
   IUIAutomationElement* element = nullptr;
   std::wstring value;
-  POINT point = {(control.rect.left+control.rect.right)/2,
-                 (control.rect.top+control.rect.bottom)/2};
+  const POINT point = {(control.rect.left+control.rect.right)/2,
+                       (control.rect.top+control.rect.bottom)/2};
   if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
-      IID_IUIAutomation, reinterpret_cast<void**>(&automation))) && automation &&
-      SUCCEEDED(automation->ElementFromPoint(point, &element)) && element) {
-    const PROPERTYID properties[] = {UIA_ValueValuePropertyId, UIA_LegacyIAccessibleValuePropertyId};
-    for (PROPERTYID property : properties) {
-      VARIANT current; VariantInit(&current);
-      if (SUCCEEDED(element->GetCurrentPropertyValue(property, &current)) &&
-          current.vt == VT_BSTR && current.bstrVal && SysStringLen(current.bstrVal)) {
-        value.assign(current.bstrVal, SysStringLen(current.bstrVal));
+      IID_IUIAutomation, reinterpret_cast<void**>(&automation))) && automation) {
+    element = FindReportInputElement(automation, control);
+    if (element) {
+      const PROPERTYID properties[] = {
+        UIA_ValueValuePropertyId, UIA_LegacyIAccessibleValuePropertyId
+      };
+      for (PROPERTYID property : properties) {
+        VARIANT current; VariantInit(&current);
+        if (SUCCEEDED(element->GetCurrentPropertyValue(property, &current)) &&
+            current.vt == VT_BSTR && current.bstrVal && SysStringLen(current.bstrVal))
+          value.assign(current.bstrVal, SysStringLen(current.bstrVal));
+        VariantClear(&current);
+        if (!value.empty()) break;
       }
-      VariantClear(&current);
-      if (!value.empty()) break;
     }
   }
   if (element) element->Release();
@@ -1558,43 +1613,49 @@ static std::wstring Read031120Value(const VisibleControl& control) {
   }
   return value;
 }
+
 static bool Set031120ValueWithUIA(const VisibleControl& control, const std::wstring& value) {
   IUIAutomation* automation = nullptr;
   IUIAutomationElement* element = nullptr;
   IUIAutomationValuePattern* pattern = nullptr;
   bool updated = false;
-  const POINT point = {
-    (control.rect.left + control.rect.right) / 2,
-    (control.rect.top + control.rect.bottom) / 2
-  };
-
+  REPORT_INPUT_ISSUE = L"uia-create";
   if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
-      IID_IUIAutomation, reinterpret_cast<void**>(&automation))) && automation &&
-      SUCCEEDED(automation->ElementFromPoint(point, &element)) && element &&
+      IID_IUIAutomation, reinterpret_cast<void**>(&automation))) && automation)
+    element = FindReportInputElement(automation, control);
+
+  if (element &&
       SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
           IID_IUIAutomationValuePattern, reinterpret_cast<void**>(&pattern))) && pattern) {
     BOOL readOnly = TRUE;
-    // Use the control's native accessibility value pattern before sending
-    // simulated keystrokes. IE-mode inputs can accept keyboard events while
-    // failing to commit the edited value back to the page.
+    REPORT_INPUT_ISSUE = L"uia-readonly";
     if (SUCCEEDED(pattern->get_CurrentIsReadOnly(&readOnly)) && !readOnly &&
         SUCCEEDED(element->SetFocus())) {
       BSTR requested = SysAllocStringLen(value.c_str(), static_cast<UINT>(value.size()));
       if (requested) {
+        REPORT_INPUT_ISSUE = L"uia-set-value";
         const HRESULT setResult = pattern->SetValue(requested);
         SysFreeString(requested);
         if (SUCCEEDED(setResult)) {
           Sleep(120);
-          if (Read031120Value(control) == value &&
-              Key(VK_TAB) && Key(VK_TAB, true)) {
-            Sleep(180);
-            updated = Read031120Value(control) == value;
+          REPORT_INPUT_ISSUE = L"uia-readback";
+          if (Read031120Value(control) == value) {
+            if (Key(VK_TAB) && Key(VK_TAB, true)) {
+              Sleep(180);
+              updated = Read031120Value(control) == value;
+              if (updated) REPORT_INPUT_ISSUE = L"uia-committed";
+            } else {
+              REPORT_INPUT_ISSUE = L"uia-tab-commit-failed";
+            }
           }
+        } else {
+          REPORT_INPUT_ISSUE = L"uia-set-value-failed";
         }
       }
     }
+  } else if (element) {
+    REPORT_INPUT_ISSUE = L"uia-value-pattern-unavailable";
   }
-
   if (pattern) pattern->Release();
   if (element) element->Release();
   if (automation) automation->Release();
@@ -1603,17 +1664,34 @@ static bool Set031120ValueWithUIA(const VisibleControl& control, const std::wstr
 
 static bool Fill031120Control(const VisibleControl& control, const std::wstring& value) {
   if (Set031120ValueWithUIA(control, value)) return true;
+  const std::wstring uiaIssue = REPORT_INPUT_ISSUE;
   for (int attempt=0; attempt<2; ++attempt) {
-    if (!ClickControl(control)) return false;
-    Sleep(120);
-    if (!Key(VK_CONTROL) || !Key('A') || !Key('A',true) || !Key(VK_CONTROL,true)) return false;
-    for (wchar_t character : value) {
-      if (!TypeText(std::wstring(1,character))) return false;
-      Sleep(35); // Allow the Promax date mask to handle each character.
+    if (!ClickControl(control)) {
+      REPORT_INPUT_ISSUE = L"keyboard-click-failed;uia=" + uiaIssue;
+      return false;
     }
-    if (!Key(VK_TAB) || !Key(VK_TAB,true)) return false;
+    Sleep(120);
+    if (!Key(VK_CONTROL) || !Key('A') || !Key('A',true) || !Key(VK_CONTROL,true)) {
+      REPORT_INPUT_ISSUE = L"keyboard-select-all-failed;uia=" + uiaIssue;
+      return false;
+    }
+    for (wchar_t character : value) {
+      if (!TypeText(std::wstring(1,character))) {
+        REPORT_INPUT_ISSUE = L"keyboard-type-failed;uia=" + uiaIssue;
+        return false;
+      }
+      Sleep(35);
+    }
+    if (!Key(VK_TAB) || !Key(VK_TAB,true)) {
+      REPORT_INPUT_ISSUE = L"keyboard-commit-failed;uia=" + uiaIssue;
+      return false;
+    }
     Sleep(180);
-    if (Read031120Value(control) == value) return true;
+    if (Read031120Value(control) == value) {
+      REPORT_INPUT_ISSUE = L"keyboard-committed";
+      return true;
+    }
+    REPORT_INPUT_ISSUE = L"keyboard-readback-failed;uia=" + uiaIssue;
   }
   return false;
 }

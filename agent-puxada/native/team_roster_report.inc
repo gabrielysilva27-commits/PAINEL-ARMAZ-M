@@ -108,7 +108,10 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
   }
 
   TEAM_ROSTER_ISSUE = L"date-from";
-  if (!Fill031120Control(dates[0],values[0])) return false;
+  if (!Fill031120Control(dates[0],values[0])) {
+    TEAM_ROSTER_ISSUE = L"date-from:" + REPORT_INPUT_ISSUE;
+    return false;
+  }
 
   // Promax can rebuild the IE-mode accessibility tree after committing the
   // first date. Reacquire both controls before touching the second endpoint;
@@ -130,7 +133,10 @@ static bool FillTeamRoster(HWND hwnd, const std::wstring* values) {
 
   TEAM_ROSTER_ISSUE = L"date-to";
   if (Read031120Value(refreshedDates[1]) != values[1] &&
-      !Fill031120Control(refreshedDates[1],values[1])) return false;
+      !Fill031120Control(refreshedDates[1],values[1])) {
+    TEAM_ROSTER_ISSUE = L"date-to:" + REPORT_INPUT_ISSUE;
+    return false;
+  }
 
   // Verify against a fresh accessibility snapshot, not the controls retained
   // before the date fields were edited.
