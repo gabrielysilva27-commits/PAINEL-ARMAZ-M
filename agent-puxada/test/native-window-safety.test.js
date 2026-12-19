@@ -218,7 +218,12 @@ assert.match(prestacaoSource, /SetPrestacaoRadioByPixel\(control,selected\)/);
 assert.match(prestacaoSource, /geometryLiberados/);
 assert.match(prestacaoSource, /geometry:liberados-label/);
 assert.match(prestacaoSource, /label\.rect\.left-15/);
-assert.match(prestacaoSource, /std::abs\(yRatio-0\.6252\)/);
+assert.match(prestacaoSource, /IsPrestacaoOptionLabel/);
+assert.ok(prestacaoSource.includes("IsPrestacaoOptionLabel(label,key)"));
+assert.ok(prestacaoSource.includes("ROLE_SYSTEM_TEXT"));
+assert.ok(prestacaoSource.includes("geometry:liberados-static-fallback"));
+assert.ok(prestacaoSource.includes('L":control="+control.name'));
+assert.match(prestacaoSource, /std::abs\\(yRatio-0\\.6252\\)/);
 
 assert.match(prestacaoSource, /radio-pixel-verify-failed:before-dark=/);
 assert.match(prestacaoSource, /after-dark=/);

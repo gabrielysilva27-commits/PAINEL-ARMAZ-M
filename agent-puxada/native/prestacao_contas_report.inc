@@ -127,6 +127,24 @@ static bool PrestacaoIsCheck(const VisibleControl& c) {
       c.legacyRole==ROLE_SYSTEM_CHECKBUTTON;
 }
 
+// The legacy Promax accessibility tree sometimes exposes the option caption
+// "Liberados" as ROLE_SYSTEM_TEXT. ControlTypeForMsaaRole maps that role to an
+// Edit control so report date/number fields can be filled, but it is still a
+// usable caption for locating this radio. Do not route this caption through
+// IsReportLabel(), which intentionally excludes editable controls.
+static bool IsPrestacaoOptionLabel(
+    const VisibleControl& control,const wchar_t* key) {
+  const std::wstring name=NormalizeReportLabel(control.name);
+  if(name.empty() || name.find(key)==std::wstring::npos) return false;
+  if(IsReportButton(control) ||
+     control.type==UIA_HyperlinkControlTypeId ||
+     control.legacyRole==ROLE_SYSTEM_LINK ||
+     PrestacaoIsRadio(control) || PrestacaoIsCheck(control)) return false;
+  const int width=control.rect.right-control.rect.left;
+  const int height=control.rect.bottom-control.rect.top;
+  return width>=4 && width<=700 && height>=4 && height<=90;
+}
+
 static bool FindPrestacaoOption(
     const std::vector<VisibleControl>& controls,const wchar_t* key,
     bool radio,const RECT& window,VisibleControl* chosen) {
@@ -144,7 +162,7 @@ static bool FindPrestacaoOption(
   int best=1000000;
   bool found=false;
   for(const auto& label:controls) {
-    if(!IsReportLabel(label) ||
+    if(!IsPrestacaoOptionLabel(label,key) ||
        NormalizeReportLabel(label.name).find(key)==std::wstring::npos) continue;
     const int labelY=(label.rect.top+label.rect.bottom)/2;
     for(const auto& candidate:controls) {
@@ -171,7 +189,7 @@ static bool FindPrestacaoOption(
       bool foundLabel=false;
       int bestLabelScore=1000000;
       for(const auto& label:controls) {
-        if(!IsReportLabel(label) ||
+        if(!IsPrestacaoOptionLabel(label,key) ||
            NormalizeReportLabel(label.name).find(key)==std::wstring::npos) continue;
         if(label.rect.right<=label.rect.left || label.rect.bottom<=label.rect.top) continue;
         const int centerY=(label.rect.top+label.rect.bottom)/2;
@@ -220,9 +238,13 @@ static bool FindPrestacaoOption(
   const int centerY=window.top+static_cast<int>(height*yRatio+0.5);
   if(centerX<window.left || centerX>=window.right ||
      centerY<window.top || centerY>=window.bottom) return false;
+  const std::wstring fallbackName =
+      radio && std::wstring(key)==L"liberados"
+          ? L"geometry:liberados-static-fallback"
+          : L"geometry:"+std::wstring(key);
   *chosen=VisibleControl{
     radio?UIA_RadioButtonControlTypeId:UIA_CheckBoxControlTypeId,
-    L"geometry:"+std::wstring(key),
+    fallbackName,
     {centerX-7,centerY-7,centerX+7,centerY+7},
     radio?ROLE_SYSTEM_RADIOBUTTON:ROLE_SYSTEM_CHECKBUTTON
   };
@@ -276,7 +298,8 @@ static bool SetPrestacaoRadioByPixel(const VisibleControl& control,bool selected
         std::to_wstring(beforeDark)+L":after-dark="+std::to_wstring(afterDark)+
         L":valid="+std::to_wstring(afterValid)+
         L":center="+std::to_wstring((control.rect.left+control.rect.right)/2)+L","+
-        std::to_wstring((control.rect.top+control.rect.bottom)/2);
+        std::to_wstring((control.rect.top+control.rect.bottom)/2)+
+        L":control="+control.name;
     return false;
   }
   return true;
