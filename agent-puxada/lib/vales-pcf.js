@@ -236,6 +236,44 @@ function makePdf(pageLines, title, destination) {
   return { path: destination, page_count: pageLines.length };
 }
 
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+  })[ch]);
+}
+
+function buildPrintPreviewHtml(pages, reportDate) {
+  if (!Array.isArray(pages) || !pages.length) throw new Error("A pré-visualização não contém páginas.");
+  const pageMarkup = pages.map((page, index) => {
+    const lines = Array.isArray(page.lines) ? page.lines : [];
+    const maxLength = Math.max(0, ...lines.map(line => String(line).length));
+    const fittedFont = Math.min(5.25, Math.max(4.5, (595.28 - 18 - 18) / Math.max(1, maxLength) / 0.60));
+    return '<section class="page" aria-label="Página ' + (index + 1) + '">' +
+      '<header>' + escapeHtml(page.title) + '</header>' +
+      '<div class="rule"></div>' +
+      '<pre style="font-size:' + fittedFont.toFixed(2) + 'pt">' +
+      lines.map(escapeHtml).join("\n") +
+      '</pre></section>';
+  }).join("\n");
+  const safeDate = escapeHtml(String(reportDate || ""));
+  return '<!doctype html>\n<html lang="pt-BR"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>PCFs para impressão - ' + safeDate + '</title>' +
+    '<style>' +
+    '@page{size:A4 portrait;margin:0}' +
+    '*{box-sizing:border-box}' +
+    'html,body{margin:0;padding:0;color:#111;background:#e7e7e7;font-family:Arial,sans-serif}' +
+    '.page{width:210mm;height:297mm;margin:8mm auto;background:#fff;padding:7.76mm 6.35mm 6mm;overflow:hidden;page-break-after:always;break-after:page;box-shadow:0 1mm 4mm rgba(0,0,0,.15)}' +
+    '.page:last-child{page-break-after:auto;break-after:auto}' +
+    'header{font-family:Arial,sans-serif;font-size:9.3pt;font-weight:700;line-height:11pt;white-space:nowrap;overflow:hidden}' +
+    '.rule{height:0;border-top:.55pt solid #555;margin-top:1.45mm}' +
+    'pre{font-family:"Courier New",monospace;line-height:6.65pt;white-space:pre;margin:4.2mm 0 0;padding:0;overflow:hidden;color:#111}' +
+    '@media print{html,body{background:#fff}.page{margin:0;box-shadow:none}.page:last-child{page-break-after:auto;break-after:auto}}' +
+    '</style></head><body>' + pageMarkup +
+    '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},400);});</script>' +
+    '</body></html>';
+}
+
 function preparePcfDocuments(input, buffers, rootDir) {
   const vales = readVales(buffers.vales);
   const team = readTeam(buffers.team);
@@ -312,6 +350,9 @@ function preparePcfDocuments(input, buffers, rootDir) {
     printPreviewPages.map(page => page.title),
     previewPath
   );
+  const htmlFileName = "PCF_IMPRESSAO_" + previewDate + ".html";
+  const htmlPath = path.join(outDir, htmlFileName);
+  fs.writeFileSync(htmlPath, buildPrintPreviewHtml(printPreviewPages, input.report_date), "utf8");
 
   const assignedCents = documents.reduce((sum, doc) => sum + doc.amount_cents, 0);
   if (assignedCents !== centsTotal) {
@@ -330,8 +371,10 @@ function preparePcfDocuments(input, buffers, rootDir) {
     vale_total_cents: centsTotal,
     assigned_total_cents: assignedCents,
     print_preview: {
-      file_name: previewFileName,
-      path: previewPath,
+      pdf_file_name: previewFileName,
+      pdf_path: previewPath,
+      html_file_name: htmlFileName,
+      html_path: htmlPath,
       page_count: previewResult.page_count
     },
     maps: vales.map(item => ({
@@ -364,7 +407,7 @@ async function openPrintPreview(documentPath) {
   }
   const absolutePath = path.resolve(String(documentPath || ""));
   if (!absolutePath || !fs.existsSync(absolutePath)) {
-    throw new Error("PDF consolidado não localizado para abrir a pré-visualização.");
+    throw new Error("Arquivo consolidado não localizado para abrir a pré-visualização.");
   }
   await new Promise((resolve, reject) => {
     const child = spawn("explorer.exe", [absolutePath], {
@@ -428,6 +471,7 @@ module.exports = {
   buildSumatraPrintArgs,
   readVales,
   readTeam,
+  buildPrintPreviewHtml,
   extractPromaxPages,
   moneyBR,
   parseMoneyCents
