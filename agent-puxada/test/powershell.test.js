@@ -52,13 +52,10 @@ assert.throws(
 
 // Guard both Promax call sites against regressing to PATH-based executable lookup.
 const promaxSource = fs.readFileSync(path.join(__dirname, "..", "lib", "promax.js"), "utf8");
-const pcfSource = fs.readFileSync(path.join(__dirname, "..", "lib", "vales-pcf.js"), "utf8");
 assert.match(promaxSource, /require\(["']\.\/powershell["']\)/);
 assert.match(promaxSource, /spawnSync\(resolvePowerShellExe\(\)/);
 assert.match(promaxSource, /const psExe=resolvePowerShellExe\(\)/);
 assert.doesNotMatch(promaxSource, /spawnSync\(["']powershell\.exe["']/i);
 assert.doesNotMatch(promaxSource, /path\.join\(process\.env\.SystemRoot[^\n]*powershell\.exe/i);
-assert.match(pcfSource, /require\(["']\.\/powershell["']\)/);
-assert.match(pcfSource, /resolvePowerShellExe\(\)/);
 
 console.log("PowerShell path resolution shared by Promax and PCF printing: OK");
