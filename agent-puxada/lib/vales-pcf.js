@@ -224,14 +224,18 @@ function makePdf(pageLines, title, destination) {
     const maxLength = Math.max(0, ...lines.map(line => String(line).length));
     const fittedFont = Math.min(bodySize, Math.max(4.5, (pageWidth - left - right) / Math.max(1, maxLength) / 0.60));
     const pageTitle = Array.isArray(title) ? title[i] : title;
-    const titleHex = encodeWindows1252Hex(pageTitle);
-    let content = "BT /F2 " + headerSize.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - 22) + " Tm <" + titleHex + "> Tj ET\n";
-    content += "q 0.55 w " + left + " " + (pageHeight - 28.5) + " m " + (pageWidth - right) + " " + (pageHeight - 28.5) + " l S Q\n";
-    content += "BT /F1 " + fittedFont.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - bodyTop) + " Tm\n";
-    for (const line of lines) {
-      content += "<" + encodeWindows1252Hex(line) + "> Tj 0 -" + leading + " Td\n";
+    const isBlankPage = !String(pageTitle || "").trim() && lines.length === 0;
+    let content = "";
+    if (!isBlankPage) {
+      const titleHex = encodeWindows1252Hex(pageTitle);
+      content = "BT /F2 " + headerSize.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - 22) + " Tm <" + titleHex + "> Tj ET\n";
+      content += "q 0.55 w " + left + " " + (pageHeight - 28.5) + " m " + (pageWidth - right) + " " + (pageHeight - 28.5) + " l S Q\n";
+      content += "BT /F1 " + fittedFont.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - bodyTop) + " Tm\n";
+      for (const line of lines) {
+        content += "<" + encodeWindows1252Hex(line) + "> Tj 0 -" + leading + " Td\n";
+      }
+      content += "ET\n";
     }
-    content += "ET\n";
     const streamBytes = Buffer.from(content, "ascii");
     setObj(pageObject, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pageWidth + " " + pageHeight + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents " + streamObject + " 0 R >>");
     setObj(streamObject, "<< /Length " + streamBytes.length + " >>\nstream\n" + content + "endstream");
@@ -543,6 +547,7 @@ module.exports = {
   readTeam,
   buildPrintPreviewHtml,
   buildDuplexPrintPages,
+  makePdf,
   extractPromaxPages,
   moneyBR,
   parseMoneyCents
