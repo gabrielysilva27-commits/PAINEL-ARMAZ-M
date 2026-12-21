@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 
 const CP1252 = [
   0x20ac,0x81,0x201a,0x192,0x201e,0x2026,0x2020,0x2021,
@@ -195,7 +195,7 @@ function makePdf(pageLines, title, destination) {
   const leading = 6.65;
   const objects = [];
   const setObj = (n, value) => { objects[n] = value; };
-  setObj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  setObj(1, "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /NumCopies 1 >> >>");
   setObj(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>");
   setObj(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
   const kids = [];
@@ -206,7 +206,8 @@ function makePdf(pageLines, title, destination) {
     const lines = pageLines[i];
     const maxLength = Math.max(0, ...lines.map(line => String(line).length));
     const fittedFont = Math.min(bodySize, Math.max(4.5, (pageWidth - left - right) / Math.max(1, maxLength) / 0.60));
-    const titleHex = encodeWindows1252Hex(title);
+    const pageTitle = Array.isArray(title) ? title[i] : title;
+    const titleHex = encodeWindows1252Hex(pageTitle);
     let content = "BT /F2 " + headerSize.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - 22) + " Tm <" + titleHex + "> Tj ET\n";
     content += "q 0.55 w " + left + " " + (pageHeight - 28.5) + " m " + (pageWidth - right) + " " + (pageHeight - 28.5) + " l S Q\n";
     content += "BT /F1 " + fittedFont.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - bodyTop) + " Tm\n";
@@ -242,6 +243,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
   const outDir = path.join(rootDir, "pcf-output", String(input.report_date || "").replace(/-/g, ""));
   fs.mkdirSync(outDir, { recursive: true });
   const documents = [];
+  const printPreviewPages = [];
   const selectedMaps = new Set(vales.map(item => item.map));
   const centsTotal = vales.reduce((sum, item) => sum + item.amountCents, 0);
 
@@ -296,8 +298,20 @@ function preparePcfDocuments(input, buffers, rootDir) {
         file_name: fileName,
         path: filePath
       });
+      for (const sourcePage of sourcePages) {
+        printPreviewPages.push({ title, lines: sourcePage.lines });
+      }
     }
   }
+
+  const previewDate = String(input.report_date || "").replace(/[^0-9-]/g, "") || "sem-data";
+  const previewFileName = "PCF_CONSOLIDADO_" + previewDate + ".pdf";
+  const previewPath = path.join(outDir, previewFileName);
+  const previewResult = makePdf(
+    printPreviewPages.map(page => page.lines),
+    printPreviewPages.map(page => page.title),
+    previewPath
+  );
 
   const assignedCents = documents.reduce((sum, doc) => sum + doc.amount_cents, 0);
   if (assignedCents !== centsTotal) {
@@ -315,6 +329,11 @@ function preparePcfDocuments(input, buffers, rootDir) {
     document_count: documents.length,
     vale_total_cents: centsTotal,
     assigned_total_cents: assignedCents,
+    print_preview: {
+      file_name: previewFileName,
+      path: previewPath,
+      page_count: previewResult.page_count
+    },
     maps: vales.map(item => ({
       map_number: item.map, plate: item.plate, driver_code: item.driverCode,
       driver_name: item.driverName, vale_references: item.valeRefs,
@@ -334,9 +353,32 @@ function buildSumatraPrintArgs(documentPath) {
   return [
     "-print-to-default",
     "-silent",
-    "-print-settings", "fit,paper=A4",
+    "-print-settings", "1x,fit,paper=A4",
     String(documentPath)
   ];
+}
+
+async function openPrintPreview(documentPath) {
+  if (process.platform !== "win32") {
+    throw new Error("A pré-visualização de impressão deve ser aberta no Windows do computador ADM.");
+  }
+  const absolutePath = path.resolve(String(documentPath || ""));
+  if (!absolutePath || !fs.existsSync(absolutePath)) {
+    throw new Error("PDF consolidado não localizado para abrir a pré-visualização.");
+  }
+  await new Promise((resolve, reject) => {
+    const child = spawn("explorer.exe", [absolutePath], {
+      detached: true,
+      windowsHide: false,
+      stdio: "ignore"
+    });
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
+  return { opened: true, viewer: "Aplicativo padrão de PDF do Windows", path: absolutePath };
 }
 
 async function printDocuments(documents, rootDir) {
@@ -382,6 +424,7 @@ async function printDocuments(documents, rootDir) {
 module.exports = {
   preparePcfDocuments,
   printDocuments,
+  openPrintPreview,
   buildSumatraPrintArgs,
   readVales,
   readTeam,
