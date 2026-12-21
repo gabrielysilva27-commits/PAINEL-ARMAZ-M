@@ -192,9 +192,9 @@ function extractPromaxPages(buffer) {
       // sequenciais. O número "Pag." é o único campo ignorado na comparação.
       const fingerprint = page.lines.map((line, index) => {
         let value = String(line || "");
-        if (index === 0) value = value.replace(/\\bPag\\.\\s*\\d+\\b/i, "Pag.");
+        if (index === 0) value = value.replace(/\bPag\.\s*\d+\b/i, "Pag.");
         return normalize(value);
-      }).join("\\n").trim();
+      }).join("\n").trim();
       if (seenPageContent.has(fingerprint)) continue;
       seenPageContent.add(fingerprint);
       uniquePages.push(page);
