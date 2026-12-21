@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { execFileSync, spawnSync } = require("child_process");
+const { resolvePowerShellExe } = require("./powershell");
 
 const SUMATRA_VERSION = "3.6.1";
 const SUMATRA_URL = "https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip";
@@ -331,25 +332,6 @@ function preparePcfDocuments(input, buffers, rootDir) {
     })),
     documents
   };
-}
-
-function resolvePowerShellExe(env, architecture, fileExists) {
-  const environment = env || process.env;
-  const arch = architecture || process.arch;
-  const exists = fileExists || fs.existsSync;
-  const root = String(environment.SystemRoot || environment.windir || "C:\\Windows").replace(/[\\/]+$/, "");
-  const nativeDirectory = arch === "ia32" && environment.PROCESSOR_ARCHITEW6432
-    ? "Sysnative"
-    : "System32";
-  const executable = "WindowsPowerShell\\v1.0\\powershell.exe";
-  const candidates = [
-    path.win32.join(root, nativeDirectory, executable),
-    path.win32.join(root, "System32", executable)
-  ];
-  for (const candidate of candidates) {
-    if (exists(candidate)) return candidate;
-  }
-  throw new Error("PowerShell não encontrado no Windows ADM. Caminhos verificados: " + candidates.join(" | "));
 }
 
 function detectDefaultPrinter() {
