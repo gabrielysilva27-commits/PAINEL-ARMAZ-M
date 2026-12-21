@@ -277,7 +277,7 @@ async function main() {
       const routineName = routineCode === "03.05.26" ? "Relatório de Vales"
         : routineCode === "03.11.29" ? "Escala de Equipe"
           : routineCode === "03.03.22" ? "Relatório de Prestação de Contas"
-            : routineCode === "PCF_GENERATE" ? "Geração dos PCFs para revisão" : "Envio dos PCFs gerados à impressora";
+            : routineCode === "PCF_GENERATE" ? "Geração dos PCFs para revisão" : "Abrir a tela de impressão dos PCFs gerados";
       log("Control Tower: iniciando "+routineCode+" — "+routineName+" ("+reportDate+").");
 
       if (routineCode === "PCF_GENERATE") {
@@ -337,7 +337,7 @@ async function main() {
         if (!generated.print_preview?.pdf_path || !generated.print_preview?.pdf_file_name ||
             !generated.print_preview?.html_path || !generated.print_preview?.html_file_name ||
             !generated.print_preview?.page_count) {
-          throw new Error("O PDF consolidado e a tela de impressão não foram gerados corretamente.");
+          throw new Error("O PDF consolidado e a tela HTML de impressão não foram gerados corretamente.");
         }
         const previewPdfBytes = fs.readFileSync(generated.print_preview.pdf_path);
         const previewPdfUpload = await controlTowerApi.prepareUpload({
@@ -398,7 +398,7 @@ async function main() {
         const records = Array.isArray(queued.documents) ? queued.documents : [];
         const preview = queued.print_preview || {};
         if (!records.length || records.length > 200 || !preview.signed_url || !preview.file_name) {
-          throw new Error("A Control Tower não retornou um PDF consolidado válido para a pré-visualização.");
+          throw new Error("A Control Tower não retornou uma tela HTML válida para a pré-visualização.");
         }
         const bytes = await controlTowerApi.downloadSigned(preview.signed_url);
         const htmlHead = bytes.subarray(0,512).toString("utf8").replace(/^\uFEFF/,"").trimStart().toLowerCase();
