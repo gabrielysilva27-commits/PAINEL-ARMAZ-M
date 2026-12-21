@@ -37,7 +37,7 @@ function testDuplicatePagesAreRemovedWithoutDroppingContinuations() {
     "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.058 de 19/12/2026 21/12/2026 Pag. 21",
     "Linha de continuação C do mapa 531058",
     "Linha de continuação D do mapa 531058"
-  ].join("\\r\\n");
+  ].join("\r\n");
   const pages = extractPromaxPages(Buffer.from(report, "latin1")).get("531058");
   assert.deepEqual(pages.map(page => page.pageNo), [19, 21]);
   assert.equal(pages.length, 2);
