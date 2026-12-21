@@ -98,6 +98,8 @@ function run() {
     assert.equal(result.print_preview.sheet_count, 3);
     assert.equal(result.print_preview.copies, 1);
     assert.equal(result.print_preview.duplex_mode, "long-edge");
+    assert.equal(result.print_preview.pdf_file_name, "VALES_18-12-2026.pdf");
+    assert.equal(result.print_preview.html_file_name, "VALES_18-12-2026.html");
     assert.equal(fs.readFileSync(result.print_preview.pdf_path).subarray(0,8).toString("ascii"), "%PDF-1.4");
     const previewText = fs.readFileSync(result.print_preview.pdf_path, "latin1");
     assert.match(previewText, /ViewerPreferences << \/NumCopies 1 \/Duplex \/DuplexFlipLongEdge >>/);
@@ -112,6 +114,7 @@ function run() {
     assert.ok(pdfStreams[1][1].toLowerCase().includes(continuationHex));
     const html = fs.readFileSync(result.print_preview.html_path, "utf8");
     assert.match(html, /window\.print\(\)/);
+    assert.match(html, /<title>VALES - 18\/12\/2026<\/title>/);
     assert.match(html, /LUCAS SOARES Pereira/);
     assert.match(html, /IVAN dos Santos Araujo/);
     assert.match(html, /Guilherme Chaves RAMOS/);
