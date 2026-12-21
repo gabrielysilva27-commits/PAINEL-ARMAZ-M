@@ -4,6 +4,7 @@ const path = require("path");
 const childProcess = require("child_process");
 const net = require("net");
 const existingEdge = require("./existing-edge");
+const { resolvePowerShellExe } = require("./powershell");
 
 let DRIVER = null;
 let SESSION_ID = null;
@@ -728,7 +729,7 @@ function wininetCookieHeader(url) {
     "}"
   ].join("\r\n"), "utf8");
   try {
-    const result = childProcess.spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script],
+    const result = childProcess.spawnSync(resolvePowerShellExe(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script],
       { input: url, encoding: "utf8", timeout: 9000, windowsHide: true, maxBuffer: 131072 });
     return result.status === 0 ? String(result.stdout || "").trim() : "";
   } catch { return ""; }
@@ -1175,7 +1176,7 @@ public static class CsvMouse {
   fs.writeFileSync(report,JSON.stringify(['launching-helper']),'utf8');
   let helper;
   try {
-    const psExe=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+    const psExe=resolvePowerShellExe();
     helper=childProcess.spawn(psExe,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',ps],
       {windowsHide:true,stdio:'ignore'});
     helper.on('error',error=>fs.appendFileSync(stderr,'spawn: '+String(error.code||error.message)));

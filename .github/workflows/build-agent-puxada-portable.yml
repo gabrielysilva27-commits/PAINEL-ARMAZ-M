@@ -42,6 +42,21 @@ jobs:
           Expand-Archive -Path $zip -DestinationPath $out -Force
           if (-not (Test-Path "$out\IEDriverServer.exe")) { throw "IEDriverServer.exe nao encontrado no pacote oficial." }
 
+      - name: Download and verify SumatraPDF
+        shell: pwsh
+        run: |
+          $url = "https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip"
+          $zip = Join-Path $env:RUNNER_TEMP "sumatra-3.6.1.zip"
+          $out = Join-Path $env:RUNNER_TEMP "sumatra-3.6.1"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $digest = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne "98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544") {
+            throw "O pacote SumatraPDF não passou na verificação SHA-256."
+          }
+          Expand-Archive -Path $zip -DestinationPath $out -Force
+          $exe = Get-ChildItem $out -Filter "SumatraPDF*.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "SumatraPDF.exe não foi encontrado no pacote oficial." }
+          "SUMATRA_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Publish portable launcher
         shell: pwsh
         run: |
@@ -64,6 +79,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           New-Item -ItemType Directory -Force -Path "$dist\runtime" | Out-Null
           New-Item -ItemType Directory -Force -Path "$dist\app\lib" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$dist\app\printer" | Out-Null
           New-Item -ItemType Directory -Force -Path "$dist\driver" | Out-Null
           New-Item -ItemType Directory -Force -Path "$dist\data" | Out-Null
 
@@ -74,6 +90,7 @@ jobs:
           Copy-Item "agent-puxada\config.example.json" "$dist\app\config.example.json"
           Copy-Item "agent-puxada\package.json" "$dist\app\package.json"
           Copy-Item "agent-puxada\lib\*" "$dist\app\lib\" -Recurse
+          Copy-Item "$env:SUMATRA_EXE" "$dist\app\printer\SumatraPDF.exe"
           Copy-Item "agent-puxada\native\build\Release\existing_edge.node" "$dist\app\lib\existing_edge.node"
           Copy-Item "$env:RUNNER_TEMP\iedriver\IEDriverServer.exe" "$dist\driver\IEDriverServer.exe"
           Copy-Item "agent-puxada\portable\README-PORTATIL.txt" "$dist\LEIA-ME.txt"
@@ -83,12 +100,14 @@ jobs:
         run: |
           $upd = Join-Path $PWD "dist\AtualizacaoAgentePuxadaV2"
           New-Item -ItemType Directory -Force -Path "$upd\app\lib" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$upd\app\printer" | Out-Null
           New-Item -ItemType Directory -Force -Path "$upd\driver" | Out-Null
           Copy-Item "agent-puxada\agent.js" "$upd\app\agent.js"
           Copy-Item "agent-puxada\update-runner.js" "$upd\app\update-runner.js"
           Copy-Item "agent-puxada\config.example.json" "$upd\app\config.example.json"
           Copy-Item "agent-puxada\package.json" "$upd\app\package.json"
           Copy-Item "agent-puxada\lib\*" "$upd\app\lib\" -Recurse
+          Copy-Item "$env:SUMATRA_EXE" "$upd\app\printer\SumatraPDF.exe"
           Copy-Item "agent-puxada\native\build\Release\existing_edge.node" "$upd\app\lib\existing_edge.node"
           Copy-Item "$env:RUNNER_TEMP\iedriver\IEDriverServer.exe" "$upd\driver\IEDriverServer.exe"
           Set-Content "$upd\LEIA-ME-ATUALIZACAO.txt" @"
@@ -109,6 +128,7 @@ jobs:
             "$base\app\update-runner.js",
             "$base\app\lib\promax.js",
             "$base\app\lib\control-tower.js",
+            "$base\app\printer\SumatraPDF.exe",
             "$base\app\lib\existing_edge.node",
             "$base\app\lib\csv020501.js",
             "$base\app\lib\csv020502.js",
@@ -129,6 +149,8 @@ jobs:
           node agent-puxada/test/control-tower.test.js
           node --check agent-puxada/lib/update.js
           node --check agent-puxada/lib/promax.js
+          node agent-puxada/test/powershell.test.js
+          node agent-puxada/test/windows-tools.test.js
           node --check agent-puxada/lib/vales-pcf.js
           node agent-puxada/test/vales-pcf.test.js
           node --check agent-puxada/lib/csv020501.js
@@ -161,7 +183,7 @@ jobs:
             $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/agent-puxada-v${{ env.AGENT_VERSION }}/$asset"
             @{ target = $target; sha256 = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); url = $url }
           }
-          @{ version = '${{ env.AGENT_VERSION }}'; commit_sha = $env:GITHUB_SHA; min_updater_version = '2'; capabilities = @('CONTROL_TOWER_BRIDGE_V1','020501_SYNC','PROMAX_NORMAL_EDGE_ONLY','PROMAX_DIRECT_CONTROL_PROBE','PROMAX_CALIBRATION_LOCK','PROMAX_CSV_AUTHENTICATED_CAPTURE','PROMAX_EXCEL_COM_CAPTURE','AUTO_UPDATE_V2','RELEASE_SHA256','UPDATE_ROLLBACK','FUTURE_JOBS_V1','PCF_AUTO_PRINT_V1','OOR_020502_AUTO'); files = @($entries) } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 'AgentePuxada-release-manifest-v${{ env.AGENT_VERSION }}.json'
+          @{ version = '${{ env.AGENT_VERSION }}'; commit_sha = $env:GITHUB_SHA; min_updater_version = '2'; capabilities = @('CONTROL_TOWER_BRIDGE_V1','020501_SYNC','PROMAX_NORMAL_EDGE_ONLY','PROMAX_DIRECT_CONTROL_PROBE','PROMAX_CALIBRATION_LOCK','PROMAX_CSV_AUTHENTICATED_CAPTURE','PROMAX_EXCEL_COM_CAPTURE','AUTO_UPDATE_V2','RELEASE_SHA256','UPDATE_ROLLBACK','FUTURE_JOBS_V1','PCF_TWO_STAGE_PRINT_V1','OOR_020502_AUTO'); files = @($entries) } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 'AgentePuxada-release-manifest-v${{ env.AGENT_VERSION }}.json'
 
       - name: Publish installable release
         if: github.ref == 'refs/heads/main'

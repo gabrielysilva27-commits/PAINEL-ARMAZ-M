@@ -2,12 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const crypto = require("crypto");
-const { execFileSync, spawnSync } = require("child_process");
-
-const SUMATRA_VERSION = "3.6.1";
-const SUMATRA_URL = "https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip";
-const SUMATRA_SHA256 = "98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544";
+const { spawnSync } = require("child_process");
 
 const CP1252 = [
   0x20ac,0x81,0x201a,0x192,0x201e,0x2026,0x2020,0x2021,
@@ -333,93 +328,61 @@ function preparePcfDocuments(input, buffers, rootDir) {
   };
 }
 
-function resolvePowerShellExe(env, architecture, fileExists) {
-  const environment = env || process.env;
-  const arch = architecture || process.arch;
-  const exists = fileExists || fs.existsSync;
-  const root = String(environment.SystemRoot || environment.windir || "C:\\Windows").replace(/[\\/]+$/, "");
-  const nativeDirectory = arch === "ia32" && environment.PROCESSOR_ARCHITEW6432
-    ? "Sysnative"
-    : "System32";
-  const executable = "WindowsPowerShell\\v1.0\\powershell.exe";
-  const candidates = [
-    path.win32.join(root, nativeDirectory, executable),
-    path.win32.join(root, "System32", executable)
+const DEFAULT_PRINTER_LABEL = "Impressora padrão do Windows";
+
+function buildSumatraPrintArgs(documentPath) {
+  return [
+    "-print-to-default",
+    "-silent",
+    "-print-settings", "fit,paper=A4",
+    String(documentPath)
   ];
-  for (const candidate of candidates) {
-    if (exists(candidate)) return candidate;
-  }
-  throw new Error("PowerShell não encontrado no Windows ADM. Caminhos verificados: " + candidates.join(" | "));
-}
-
-function detectDefaultPrinter() {
-  if (process.platform !== "win32") throw new Error("Impressão automática exige Windows no computador ADM.");
-  const powershell = resolvePowerShellExe();
-  const script = "$p=Get-CimInstance Win32_Printer | Where-Object { $_.Default -eq $true } | Select-Object -First 1 -ExpandProperty Name; if($p){$p}";
-  const printer = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
-    windowsHide: true, encoding: "utf8", timeout: 15000
-  }).trim();
-  if (!printer) throw new Error("Nenhuma impressora padrão está configurada no Windows ADM. Defina a impressora padrão e tente novamente.");
-  return printer;
-}
-
-async function ensureSumatra(rootDir) {
-  const folder = path.join(rootDir, "printer");
-  const exe = path.join(folder, "SumatraPDF.exe");
-  if (fs.existsSync(exe)) return exe;
-  fs.mkdirSync(folder, { recursive: true });
-  const response = await fetch(SUMATRA_URL, { signal: AbortSignal.timeout(60000) });
-  if (!response.ok) throw new Error("Não foi possível obter o componente de impressão SumatraPDF (HTTP " + response.status + ").");
-  const zip = Buffer.from(await response.arrayBuffer());
-  const digest = crypto.createHash("sha256").update(zip).digest("hex");
-  if (digest !== SUMATRA_SHA256) throw new Error("O pacote SumatraPDF não passou na verificação SHA-256; nenhum documento foi impresso.");
-  const zipPath = path.join(folder, "SumatraPDF-" + SUMATRA_VERSION + "-64.zip");
-  fs.writeFileSync(zipPath, zip);
-  const command = "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath '" +
-    zipPath.replace(/'/g, "''") + "' -DestinationPath '" + folder.replace(/'/g, "''") + "' -Force; " +
-    "$f=Get-ChildItem -LiteralPath '" + folder.replace(/'/g, "''") + "' -Filter 'SumatraPDF*.exe' | Select-Object -First 1; " +
-    "if(-not $f){throw 'SumatraPDF.exe não encontrado no pacote'}; Copy-Item -LiteralPath $f.FullName -Destination '" +
-    exe.replace(/'/g, "''") + "' -Force";
-  execFileSync(resolvePowerShellExe(), ["-NoProfile", "-NonInteractive", "-Command", command], {
-    windowsHide: true, encoding: "utf8", timeout: 60000
-  });
-  if (!fs.existsSync(exe)) throw new Error("SumatraPDF não foi instalado no diretório local do agente.");
-  return exe;
 }
 
 async function printDocuments(documents, rootDir) {
-  const printer = detectDefaultPrinter();
-  const sumatra = await ensureSumatra(rootDir);
+  if (process.platform !== "win32") throw new Error("Impressão automática exige Windows no computador ADM.");
+  const sumatra = path.join(rootDir, "printer", "SumatraPDF.exe");
+  if (!fs.existsSync(sumatra)) {
+    throw new Error("O componente de impressão SumatraPDF não está incluído no pacote local do agente. Atualize o Agente ADM.");
+  }
   const results = [];
   for (const document of documents) {
-    const result = spawnSync(sumatra, [
-      "-print-to", printer,
-      "-silent",
-      "-print-settings", "fit,paper=A4",
-      document.path
-    ], { windowsHide: true, encoding: "utf8", timeout: 90000 });
-    if (result.error) throw new Error("Falha ao executar a impressão do mapa " + document.map_number + ": " + result.error.message);
+    if (!document || !document.path || !fs.existsSync(document.path)) {
+      throw new Error("PDF PCF não localizado para o mapa " + (document && document.map_number || "—") + ".");
+    }
+    const result = spawnSync(sumatra, buildSumatraPrintArgs(document.path), {
+      windowsHide: true, encoding: "utf8", timeout: 90000
+    });
+    if (result.error) {
+      throw new Error("Falha ao iniciar a impressão do mapa " + document.map_number + ": " + result.error.message);
+    }
     if (result.status !== 0) {
       const descriptions = {
         2: "arquivo PDF não pôde ser aberto",
         3: "documento bloqueia impressão",
-        4: "impressora de destino não existe",
+        4: "impressora padrão não está disponível",
         5: "driver ou dispositivo da impressora falhou",
         6: "impressão bloqueada por política"
       };
-      throw new Error("Falha ao enviar o PCF de " + document.recipient_name + " para a impressora \"" +
-        printer + "\" (código " + result.status + ": " + (descriptions[result.status] || "erro de impressão") + ").");
+      throw new Error("Falha ao enviar o PCF de " + document.recipient_name +
+        " para a impressora padrão (código " + result.status + ": " +
+        (descriptions[result.status] || "erro de impressão") + ").");
     }
-    results.push({ file_name: document.file_name, map_number: document.map_number,
-      recipient_code: document.recipient_code, recipient_name: document.recipient_name, printer });
+    results.push({
+      file_name: document.file_name,
+      map_number: document.map_number,
+      recipient_code: document.recipient_code,
+      recipient_name: document.recipient_name,
+      printer: DEFAULT_PRINTER_LABEL
+    });
   }
-  return { printer, submitted_count: results.length, results };
+  return { printer: DEFAULT_PRINTER_LABEL, submitted_count: results.length, results };
 }
 
 module.exports = {
   preparePcfDocuments,
   printDocuments,
-  resolvePowerShellExe,
+  buildSumatraPrintArgs,
   readVales,
   readTeam,
   extractPromaxPages,
