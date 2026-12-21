@@ -212,7 +212,7 @@ function makePdf(pageLines, title, destination) {
   const leading = 6.65;
   const objects = [];
   const setObj = (n, value) => { objects[n] = value; };
-  setObj(1, "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /NumCopies 1 >> >>");
+  setObj(1, "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /NumCopies 1 /Duplex /DuplexFlipLongEdge >> >>");
   setObj(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>");
   setObj(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
   const kids = [];
@@ -224,14 +224,18 @@ function makePdf(pageLines, title, destination) {
     const maxLength = Math.max(0, ...lines.map(line => String(line).length));
     const fittedFont = Math.min(bodySize, Math.max(4.5, (pageWidth - left - right) / Math.max(1, maxLength) / 0.60));
     const pageTitle = Array.isArray(title) ? title[i] : title;
-    const titleHex = encodeWindows1252Hex(pageTitle);
-    let content = "BT /F2 " + headerSize.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - 22) + " Tm <" + titleHex + "> Tj ET\n";
-    content += "q 0.55 w " + left + " " + (pageHeight - 28.5) + " m " + (pageWidth - right) + " " + (pageHeight - 28.5) + " l S Q\n";
-    content += "BT /F1 " + fittedFont.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - bodyTop) + " Tm\n";
-    for (const line of lines) {
-      content += "<" + encodeWindows1252Hex(line) + "> Tj 0 -" + leading + " Td\n";
+    const isBlankPage = !String(pageTitle || "").trim() && lines.length === 0;
+    let content = "";
+    if (!isBlankPage) {
+      const titleHex = encodeWindows1252Hex(pageTitle);
+      content = "BT /F2 " + headerSize.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - 22) + " Tm <" + titleHex + "> Tj ET\n";
+      content += "q 0.55 w " + left + " " + (pageHeight - 28.5) + " m " + (pageWidth - right) + " " + (pageHeight - 28.5) + " l S Q\n";
+      content += "BT /F1 " + fittedFont.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - bodyTop) + " Tm\n";
+      for (const line of lines) {
+        content += "<" + encodeWindows1252Hex(line) + "> Tj 0 -" + leading + " Td\n";
+      }
+      content += "ET\n";
     }
-    content += "ET\n";
     const streamBytes = Buffer.from(content, "ascii");
     setObj(pageObject, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pageWidth + " " + pageHeight + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents " + streamObject + " 0 R >>");
     setObj(streamObject, "<< /Length " + streamBytes.length + " >>\nstream\n" + content + "endstream");
@@ -259,13 +263,61 @@ function escapeHtml(value) {
   })[ch]);
 }
 
+function buildDuplexPrintPages(documents, pagesByMap) {
+  const result = [];
+  for (const doc of documents) {
+    const sourcePages = pagesByMap.get(String(doc.map_number)) || [];
+    if (!sourcePages.length) {
+      throw new Error("Mapa " + doc.map_number + " sem páginas para montar o bloco frente e verso.");
+    }
+    const title = doc.recipient_code + " - " + doc.recipient_name + " || R$ " + moneyBR(doc.amount_cents);
+    const startIndex = result.length;
+    for (const page of sourcePages) {
+      result.push({
+        title,
+        lines: page.lines,
+        map_number: String(doc.map_number),
+        recipient_code: String(doc.recipient_code),
+        source_page_no: page.pageNo,
+        blank: false
+      });
+    }
+    // Cada recebedor começa na frente de uma folha. Quando o mapa tiver
+    // quantidade ímpar de páginas, adiciona um verso vazio para não misturar
+    // o próximo recebedor na mesma folha.
+    if ((result.length - startIndex) % 2 !== 0) {
+      result.push({
+        title: "",
+        lines: [],
+        map_number: String(doc.map_number),
+        recipient_code: String(doc.recipient_code),
+        source_page_no: null,
+        blank: true
+      });
+    }
+  }
+  if (result.length % 2 !== 0) {
+    throw new Error("A fila de impressão frente e verso precisa terminar em um número par de páginas.");
+  }
+  return result;
+}
+
+
 function buildPrintPreviewHtml(pages, reportDate) {
   if (!Array.isArray(pages) || !pages.length) throw new Error("A pré-visualização não contém páginas.");
   const pageMarkup = pages.map((page, index) => {
+    const map = escapeHtml(page.map_number || "");
+    const recipient = escapeHtml(page.recipient_code || "");
+    if (page.blank) {
+      return '<section class="page blank" data-map="' + map + '" data-recipient="' + recipient +
+        '" data-blank="true" aria-label="Verso em branco"></section>';
+    }
     const lines = Array.isArray(page.lines) ? page.lines : [];
     const maxLength = Math.max(0, ...lines.map(line => String(line).length));
     const fittedFont = Math.min(5.25, Math.max(4.5, (595.28 - 18 - 18) / Math.max(1, maxLength) / 0.60));
-    return '<section class="page" aria-label="Página ' + (index + 1) + '">' +
+    return '<section class="page" data-map="' + map + '" data-recipient="' + recipient +
+      '" data-source-page="' + escapeHtml(page.source_page_no ?? "") +
+      '" aria-label="Página ' + (index + 1) + '">' +
       '<header>' + escapeHtml(page.title) + '</header>' +
       '<div class="rule"></div>' +
       '<pre style="font-size:' + fittedFont.toFixed(2) + 'pt">' +
@@ -275,19 +327,23 @@ function buildPrintPreviewHtml(pages, reportDate) {
   const safeDate = escapeHtml(String(reportDate || ""));
   return '<!doctype html>\n<html lang="pt-BR"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>PCFs para impressão - ' + safeDate + '</title>' +
+    '<title>PCFs para impressão - ' + safeDate + ' | A4 frente e verso, borda longa, 1 via</title>' +
     '<style>' +
     '@page{size:A4 portrait;margin:0}' +
     '*{box-sizing:border-box}' +
     'html,body{margin:0;padding:0;color:#111;background:#e7e7e7;font-family:Arial,sans-serif}' +
+    '.print-guidance{width:210mm;margin:8mm auto 3mm;padding:4mm 5mm;background:#fff;border:1px solid #b8c7d9;border-radius:2mm;font-size:10pt;line-height:1.45}' +
     '.page{width:210mm;height:297mm;margin:8mm auto;background:#fff;padding:7.76mm 6.35mm 6mm;overflow:hidden;page-break-after:always;break-after:page;box-shadow:0 1mm 4mm rgba(0,0,0,.15)}' +
     '.page:last-child{page-break-after:auto;break-after:auto}' +
+    '.page.blank{padding:0}' +
     'header{font-family:Arial,sans-serif;font-size:9.3pt;font-weight:700;line-height:11pt;white-space:nowrap;overflow:hidden}' +
     '.rule{height:0;border-top:.55pt solid #555;margin-top:1.45mm}' +
     'pre{font-family:"Courier New",monospace;line-height:6.65pt;white-space:pre;margin:4.2mm 0 0;padding:0;overflow:hidden;color:#111}' +
-    '@media print{html,body{background:#fff}.page{margin:0;box-shadow:none}.page:last-child{page-break-after:auto;break-after:auto}}' +
-    '</style></head><body>' + pageMarkup +
-    '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},400);});</script>' +
+    '@media print{html,body{background:#fff}.print-guidance{display:none!important}.page{margin:0;box-shadow:none}.page:last-child{page-break-after:auto;break-after:auto}}' +
+    '</style></head><body>' +
+    '<aside class="print-guidance"><strong>Configuração recomendada:</strong> papel A4, retrato, frente e verso, virar na borda longa e 1 cópia. Cada recebedor começa na frente de uma folha e recebe seu mapa completo.</aside>' +
+    pageMarkup +
+    '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},700);});</script>' +
     '</body></html>';
 }
 
@@ -298,7 +354,6 @@ function preparePcfDocuments(input, buffers, rootDir) {
   const outDir = path.join(rootDir, "pcf-output", String(input.report_date || "").replace(/-/g, ""));
   fs.mkdirSync(outDir, { recursive: true });
   const documents = [];
-  const printPreviewPages = [];
   const selectedMaps = new Set(vales.map(item => item.map));
   const centsTotal = vales.reduce((sum, item) => sum + item.amountCents, 0);
 
@@ -353,12 +408,11 @@ function preparePcfDocuments(input, buffers, rootDir) {
         file_name: fileName,
         path: filePath
       });
-      for (const sourcePage of sourcePages) {
-        printPreviewPages.push({ title, lines: sourcePage.lines });
-      }
     }
   }
 
+  const printPreviewPages = buildDuplexPrintPages(documents, pages);
+  const duplexSheetCount = printPreviewPages.length / 2;
   const previewDate = String(input.report_date || "").replace(/[^0-9-]/g, "") || "sem-data";
   const previewFileName = "PCF_CONSOLIDADO_" + previewDate + ".pdf";
   const previewPath = path.join(outDir, previewFileName);
@@ -392,7 +446,10 @@ function preparePcfDocuments(input, buffers, rootDir) {
       pdf_path: previewPath,
       html_file_name: htmlFileName,
       html_path: htmlPath,
-      page_count: previewResult.page_count
+      page_count: previewResult.page_count,
+      sheet_count: duplexSheetCount,
+      copies: 1,
+      duplex_mode: "long-edge"
     },
     maps: vales.map(item => ({
       map_number: item.map, plate: item.plate, driver_code: item.driverCode,
@@ -489,6 +546,8 @@ module.exports = {
   readVales,
   readTeam,
   buildPrintPreviewHtml,
+  buildDuplexPrintPages,
+  makePdf,
   extractPromaxPages,
   moneyBR,
   parseMoneyCents
