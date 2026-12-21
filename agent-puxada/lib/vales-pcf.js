@@ -227,9 +227,13 @@ function makePdf(pageLines, title, destination) {
     const isBlankPage = !String(pageTitle || "").trim() && lines.length === 0;
     let content = "";
     if (!isBlankPage) {
-      const titleHex = encodeWindows1252Hex(pageTitle);
-      content = "BT /F2 " + headerSize.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - 22) + " Tm <" + titleHex + "> Tj ET\n";
-      content += "q 0.55 w " + left + " " + (pageHeight - 28.5) + " m " + (pageWidth - right) + " " + (pageHeight - 28.5) + " l S Q\n";
+      // A identificação visual do recebedor fica somente na frente.
+      // A segunda face contém apenas a continuação original do relatório.
+      if (String(pageTitle || "").trim()) {
+        const titleHex = encodeWindows1252Hex(pageTitle);
+        content += "BT /F2 " + headerSize.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - 22) + " Tm <" + titleHex + "> Tj ET\n";
+        content += "q 0.55 w " + left + " " + (pageHeight - 28.5) + " m " + (pageWidth - right) + " " + (pageHeight - 28.5) + " l S Q\n";
+      }
       content += "BT /F1 " + fittedFont.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - bodyTop) + " Tm\n";
       for (const line of lines) {
         content += "<" + encodeWindows1252Hex(line) + "> Tj 0 -" + leading + " Td\n";
@@ -272,9 +276,12 @@ function buildDuplexPrintPages(documents, pagesByMap) {
     }
     const title = doc.recipient_code + " - " + doc.recipient_name + " || R$ " + moneyBR(doc.amount_cents);
     const startIndex = result.length;
-    for (const page of sourcePages) {
+    for (let pageIndex = 0; pageIndex < sourcePages.length; pageIndex++) {
+      const page = sourcePages[pageIndex];
       result.push({
-        title,
+        // O identificador do recebedor aparece apenas na frente da folha.
+        // O verso é a continuação do mapa, sem repetir o cabeçalho adicional.
+        title: pageIndex === 0 ? title : "",
         lines: page.lines,
         map_number: String(doc.map_number),
         recipient_code: String(doc.recipient_code),
@@ -315,11 +322,13 @@ function buildPrintPreviewHtml(pages, reportDate) {
     const lines = Array.isArray(page.lines) ? page.lines : [];
     const maxLength = Math.max(0, ...lines.map(line => String(line).length));
     const fittedFont = Math.min(5.25, Math.max(4.5, (595.28 - 18 - 18) / Math.max(1, maxLength) / 0.60));
+    const recipientHeading = String(page.title || "").trim()
+      ? '<header>' + escapeHtml(page.title) + '</header><div class="rule"></div>'
+      : '';
     return '<section class="page" data-map="' + map + '" data-recipient="' + recipient +
       '" data-source-page="' + escapeHtml(page.source_page_no ?? "") +
       '" aria-label="Página ' + (index + 1) + '">' +
-      '<header>' + escapeHtml(page.title) + '</header>' +
-      '<div class="rule"></div>' +
+      recipientHeading +
       '<pre style="font-size:' + fittedFont.toFixed(2) + 'pt">' +
       lines.map(escapeHtml).join("\n") +
       '</pre></section>';
