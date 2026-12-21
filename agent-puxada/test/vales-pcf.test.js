@@ -27,7 +27,7 @@ const prestacao = [
 
 function run() {
   assert.deepEqual(buildSumatraPrintArgs("C:\\PCF\\mapa.pdf"), [
-    "-print-to-default", "-silent", "-print-settings", "fit,paper=A4", "C:\\PCF\\mapa.pdf"
+    "-print-to-default", "-silent", "-print-settings", "1x,fit,paper=A4", "C:\\PCF\\mapa.pdf"
   ]);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pcf-auto-"));
   try {
@@ -46,6 +46,13 @@ function run() {
     assert.equal(result.document_count, 3);
     assert.equal(result.vale_total_cents, 16295);
     assert.equal(result.assigned_total_cents, 16295);
+    assert.equal(result.print_preview.page_count, 3);
+    assert.equal(fs.readFileSync(result.print_preview.path).subarray(0,8).toString("ascii"), "%PDF-1.4");
+    const previewText = fs.readFileSync(result.print_preview.path, "latin1");
+    assert.match(previewText, /ViewerPreferences << \/NumCopies 1 >>/);
+    assert.match(previewText, /LUCAS SOARES Pereira/);
+    assert.match(previewText, /IVAN dos Santos Araujo/);
+    assert.match(previewText, /Guilherme Chaves RAMOS/);
 
     const firstMap = result.documents.filter(item => item.map_number === "531058");
     assert.equal(firstMap.length, 2);
