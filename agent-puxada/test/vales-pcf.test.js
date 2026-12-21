@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { preparePcfDocuments, moneyBR, buildSumatraPrintArgs } = require("../lib/vales-pcf");
+const { preparePcfDocuments, moneyBR, buildSumatraPrintArgs, extractPromaxPages } = require("../lib/vales-pcf");
 
 const vales = [
   "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
@@ -24,6 +24,24 @@ const prestacao = [
   "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.036 de 18/12/2026 19/12/2026 Pag. 2",
   "Conteudo do mapa 531036 - pagina 2"
 ].join("\r\n");
+
+
+function testDuplicatePagesAreRemovedWithoutDroppingContinuations() {
+  const report = [
+    "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.058 de 19/12/2026 21/12/2026 Pag. 19",
+    "Linha de detalhe A do mapa 531058",
+    "Linha de detalhe B do mapa 531058",
+    "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.058 de 19/12/2026 21/12/2026 Pag. 20",
+    "Linha de detalhe A do mapa 531058",
+    "Linha de detalhe B do mapa 531058",
+    "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.058 de 19/12/2026 21/12/2026 Pag. 21",
+    "Linha de continuação C do mapa 531058",
+    "Linha de continuação D do mapa 531058"
+  ].join("\\r\\n");
+  const pages = extractPromaxPages(Buffer.from(report, "latin1")).get("531058");
+  assert.deepEqual(pages.map(page => page.pageNo), [19, 21]);
+  assert.equal(pages.length, 2);
+}
 
 function run() {
   assert.deepEqual(buildSumatraPrintArgs("C:\\PCF\\mapa.pdf"), [
@@ -82,7 +100,10 @@ function run() {
   }
 }
 
-try { run(); }
+try {
+  testDuplicatePagesAreRemovedWithoutDroppingContinuations();
+  run();
+}
 catch (error) {
   console.error(error);
   process.exitCode = 1;
