@@ -334,16 +334,25 @@ async function main() {
         }
 
 
-        if (!generated.print_preview?.path || !generated.print_preview?.file_name || !generated.print_preview?.page_count) {
-          throw new Error("O PDF consolidado para pré-visualização não foi gerado corretamente.");
+        if (!generated.print_preview?.pdf_path || !generated.print_preview?.pdf_file_name ||
+            !generated.print_preview?.html_path || !generated.print_preview?.html_file_name ||
+            !generated.print_preview?.page_count) {
+          throw new Error("O PDF consolidado e a tela de impressão não foram gerados corretamente.");
         }
-        const previewBytes = fs.readFileSync(generated.print_preview.path);
-        const previewUpload = await controlTowerApi.prepareUpload({
+        const previewPdfBytes = fs.readFileSync(generated.print_preview.pdf_path);
+        const previewPdfUpload = await controlTowerApi.prepareUpload({
           job_id:jobId,
-          file_name:generated.print_preview.file_name,
+          file_name:generated.print_preview.pdf_file_name,
           content_type:"application/pdf"
         });
-        await controlTowerApi.uploadSigned(previewUpload,previewBytes);
+        await controlTowerApi.uploadSigned(previewPdfUpload,previewPdfBytes);
+        const previewHtmlBytes = fs.readFileSync(generated.print_preview.html_path);
+        const previewHtmlUpload = await controlTowerApi.prepareUpload({
+          job_id:jobId,
+          file_name:generated.print_preview.html_file_name,
+          content_type:"text/html; charset=utf-8"
+        });
+        await controlTowerApi.uploadSigned(previewHtmlUpload,previewHtmlBytes);
 
         const registered = await controlTowerApi.registerPcfDocuments({
           job_id:jobId,
@@ -371,9 +380,11 @@ async function main() {
             generated_count:generated.document_count,
             stage:"ready-for-operator-print",
             print_preview:{
-              storage_path:previewUpload.path,
-              file_name:generated.print_preview.file_name,
-              page_count:generated.print_preview.page_count
+              storage_path:previewHtmlUpload.path,
+              file_name:generated.print_preview.html_file_name,
+              page_count:generated.print_preview.page_count,
+              pdf_storage_path:previewPdfUpload.path,
+              pdf_file_name:generated.print_preview.pdf_file_name
             },
             maps:generated.maps
           }
@@ -390,13 +401,15 @@ async function main() {
           throw new Error("A Control Tower não retornou um PDF consolidado válido para a pré-visualização.");
         }
         const bytes = await controlTowerApi.downloadSigned(preview.signed_url);
-        if (bytes.length < 8 || bytes.subarray(0,5).toString("ascii") !== "%PDF-") {
-          throw new Error("O arquivo consolidado não é um PDF válido. Nenhum documento foi impresso.");
+        const htmlHead = bytes.subarray(0,512).toString("utf8").replace(/^\uFEFF/,"").trimStart().toLowerCase();
+        if (!htmlHead.startsWith("<!doctype html") || !htmlHead.includes("<html")) {
+          throw new Error("A tela consolidada de impressão não é um HTML válido. Nenhuma impressão foi enviada.");
         }
         const previewDir = path.resolve(ROOT,"..","data","pcf-print-preview");
         fs.mkdirSync(previewDir,{recursive:true});
         const safeDate = reportDate.replace(/[^0-9-]/g,"") || "sem-data";
-        const localPath = path.join(previewDir,"PCF_CONSOLIDADO_"+safeDate+"_"+jobId.slice(0,8)+".pdf");
+        const safeName = path.basename(String(preview.file_name || "PCF_IMPRESSAO.html")).replace(/[<>:"/\\|?*]/g,"_");
+        const localPath = path.join(previewDir,jobId.slice(0,8)+"-"+safeName);
         fs.writeFileSync(localPath,bytes);
 
         const opened = await valesPcf.openPrintPreview(localPath);
@@ -413,7 +426,7 @@ async function main() {
             print_semantics:"operator-confirms-in-browser"
           }
         });
-        log("Control Tower: pré-visualização dos "+records.length+" PCFs aberta no visualizador de PDF do Windows. Nenhum documento foi enviado à impressora; o operador escolherá impressora, páginas e vias.");
+        log("Control Tower: tela de impressão dos "+records.length+" PCFs aberta no navegador. O diálogo de impressão foi solicitado automaticamente; nenhuma impressão será enviada sem confirmação do operador.");
         return;
       }
 
