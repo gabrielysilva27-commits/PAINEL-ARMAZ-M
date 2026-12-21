@@ -39,7 +39,7 @@ async function run() {
 
   const ping = await client.ping({ hostname: "PC-TEST", capabilities: ["VALES_REPORT_030526"] });
   assert.equal(ping.node.slot_code, "ADM");
-  const task = await client.poll();
+  const task = await client.poll({ desktop_ready: false });
   assert.equal(task.job.id, "job-1");
   await client.heartbeat({ job_id: "job-1", progress: { stage: "running" } });
   const signed = await client.prepareUpload({ job_id: "job-1", file_name: "PCF.pdf", content_type: "application/pdf" });
@@ -64,6 +64,7 @@ async function run() {
   assert.equal(requests[0].url, DEFAULT_ENDPOINT);
   assert.equal(requests[0].options.headers["x-agent-token"], "pa_test_token_for_local_test_000000");
   assert.equal(JSON.parse(requests[1].options.body).action, "agent_poll");
+  assert.equal(JSON.parse(requests[1].options.body).desktop_ready, false);
   assert.equal(JSON.parse(requests[2].options.body).action, "agent_heartbeat");
   assert.equal(requests[3].options.headers["x-agent-token"], "pa_test_token_for_local_test_000000");
   assert.equal(requests.filter(x => x.url === DEFAULT_ENDPOINT).length, 13);
