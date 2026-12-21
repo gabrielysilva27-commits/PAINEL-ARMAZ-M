@@ -161,6 +161,7 @@ jobs:
           node agent-puxada/test/windows-tools.test.js
           node --check agent-puxada/lib/vales-pcf.js
           node agent-puxada/test/vales-pcf.test.js
+          node agent-puxada/test/pcf-cleanup.test.js
           node --check agent-puxada/lib/csv020501.js
           node --check agent-puxada/lib/csv020502.js
           node --check agent-puxada/lib/oor-sync.js
