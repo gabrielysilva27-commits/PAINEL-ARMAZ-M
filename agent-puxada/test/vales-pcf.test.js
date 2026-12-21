@@ -122,6 +122,7 @@ function run() {
     assert.ok(versoMapa, "A segunda página do mapa deve existir.");
     assert.doesNotMatch(versoMapa[1], /<header>|<div class="rule">/);
     assert.match(html, /frente e verso, virar na borda longa e 1 cópia/i);
+    assert.match(html, /\.page:last-of-type\{page-break-after:auto;break-after:auto\}/);
     assert.deepEqual(
       [...html.matchAll(/data-recipient="([^"]+)"/g)].map(match => match[1]),
       ["2110","2110","2101","2101","1808","1808"]
