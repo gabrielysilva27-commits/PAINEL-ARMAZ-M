@@ -227,9 +227,13 @@ function makePdf(pageLines, title, destination) {
     const isBlankPage = !String(pageTitle || "").trim() && lines.length === 0;
     let content = "";
     if (!isBlankPage) {
-      const titleHex = encodeWindows1252Hex(pageTitle);
-      content = "BT /F2 " + headerSize.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - 22) + " Tm <" + titleHex + "> Tj ET\n";
-      content += "q 0.55 w " + left + " " + (pageHeight - 28.5) + " m " + (pageWidth - right) + " " + (pageHeight - 28.5) + " l S Q\n";
+      // A identificação visual do recebedor fica somente na frente.
+      // A segunda face contém apenas a continuação original do relatório.
+      if (String(pageTitle || "").trim()) {
+        const titleHex = encodeWindows1252Hex(pageTitle);
+        content += "BT /F2 " + headerSize.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - 22) + " Tm <" + titleHex + "> Tj ET\n";
+        content += "q 0.55 w " + left + " " + (pageHeight - 28.5) + " m " + (pageWidth - right) + " " + (pageHeight - 28.5) + " l S Q\n";
+      }
       content += "BT /F1 " + fittedFont.toFixed(2) + " Tf 1 0 0 1 " + left + " " + (pageHeight - bodyTop) + " Tm\n";
       for (const line of lines) {
         content += "<" + encodeWindows1252Hex(line) + "> Tj 0 -" + leading + " Td\n";
@@ -272,9 +276,12 @@ function buildDuplexPrintPages(documents, pagesByMap) {
     }
     const title = doc.recipient_code + " - " + doc.recipient_name + " || R$ " + moneyBR(doc.amount_cents);
     const startIndex = result.length;
-    for (const page of sourcePages) {
+    for (let pageIndex = 0; pageIndex < sourcePages.length; pageIndex++) {
+      const page = sourcePages[pageIndex];
       result.push({
-        title,
+        // O identificador do recebedor aparece apenas na frente da folha.
+        // O verso é a continuação do mapa, sem repetir o cabeçalho adicional.
+        title: pageIndex === 0 ? title : "",
         lines: page.lines,
         map_number: String(doc.map_number),
         recipient_code: String(doc.recipient_code),
@@ -315,11 +322,13 @@ function buildPrintPreviewHtml(pages, reportDate) {
     const lines = Array.isArray(page.lines) ? page.lines : [];
     const maxLength = Math.max(0, ...lines.map(line => String(line).length));
     const fittedFont = Math.min(5.25, Math.max(4.5, (595.28 - 18 - 18) / Math.max(1, maxLength) / 0.60));
+    const recipientHeading = String(page.title || "").trim()
+      ? '<header>' + escapeHtml(page.title) + '</header><div class="rule"></div>'
+      : '';
     return '<section class="page" data-map="' + map + '" data-recipient="' + recipient +
       '" data-source-page="' + escapeHtml(page.source_page_no ?? "") +
       '" aria-label="Página ' + (index + 1) + '">' +
-      '<header>' + escapeHtml(page.title) + '</header>' +
-      '<div class="rule"></div>' +
+      recipientHeading +
       '<pre style="font-size:' + fittedFont.toFixed(2) + 'pt">' +
       lines.map(escapeHtml).join("\n") +
       '</pre></section>';
@@ -334,12 +343,12 @@ function buildPrintPreviewHtml(pages, reportDate) {
     'html,body{margin:0;padding:0;color:#111;background:#e7e7e7;font-family:Arial,sans-serif}' +
     '.print-guidance{width:210mm;margin:8mm auto 3mm;padding:4mm 5mm;background:#fff;border:1px solid #b8c7d9;border-radius:2mm;font-size:10pt;line-height:1.45}' +
     '.page{width:210mm;height:297mm;margin:8mm auto;background:#fff;padding:7.76mm 6.35mm 6mm;overflow:hidden;page-break-after:always;break-after:page;box-shadow:0 1mm 4mm rgba(0,0,0,.15)}' +
-    '.page:last-child{page-break-after:auto;break-after:auto}' +
+    '.page:last-of-type{page-break-after:auto;break-after:auto}' +
     '.page.blank{padding:0}' +
     'header{font-family:Arial,sans-serif;font-size:9.3pt;font-weight:700;line-height:11pt;white-space:nowrap;overflow:hidden}' +
     '.rule{height:0;border-top:.55pt solid #555;margin-top:1.45mm}' +
     'pre{font-family:"Courier New",monospace;line-height:6.65pt;white-space:pre;margin:4.2mm 0 0;padding:0;overflow:hidden;color:#111}' +
-    '@media print{html,body{background:#fff}.print-guidance{display:none!important}.page{margin:0;box-shadow:none}.page:last-child{page-break-after:auto;break-after:auto}}' +
+    '@media print{html,body{background:#fff}.print-guidance{display:none!important}.page{margin:0;box-shadow:none}.page:last-of-type{page-break-after:auto;break-after:auto}}' +
     '</style></head><body>' +
     '<aside class="print-guidance"><strong>Configuração recomendada:</strong> papel A4, retrato, frente e verso, virar na borda longa e 1 cópia. Cada recebedor começa na frente de uma folha e recebe seu mapa completo.</aside>' +
     pageMarkup +

@@ -104,13 +104,25 @@ function run() {
     assert.match(previewText, /LUCAS SOARES Pereira/);
     assert.match(previewText, /IVAN dos Santos Araujo/);
     assert.match(previewText, /Guilherme Chaves RAMOS/);
+    const pdfStreams = [...previewText.matchAll(/stream\n([\s\S]*?)endstream/g)];
+    assert.equal(pdfStreams.length, 6);
+    assert.match(pdfStreams[0][1], /\/F2/);
+    assert.doesNotMatch(pdfStreams[1][1], /\/F2|0\.55 w/);
+    const continuationHex = Buffer.from("Conteudo do mapa 531058 - vasilhame e resumo financeiro", "latin1").toString("hex");
+    assert.ok(pdfStreams[1][1].toLowerCase().includes(continuationHex));
     const html = fs.readFileSync(result.print_preview.html_path, "utf8");
     assert.match(html, /window\.print\(\)/);
     assert.match(html, /LUCAS SOARES Pereira/);
     assert.match(html, /IVAN dos Santos Araujo/);
     assert.match(html, /Guilherme Chaves RAMOS/);
     assert.equal((html.match(/class="page"/g) || []).length, 6);
+    // Há três recebedores: a identificação deve aparecer só nas três frentes.
+    assert.equal((html.match(/<header>/g) || []).length, 3);
+    const versoMapa = html.match(/data-source-page="2"[^>]*>([\s\S]*?)<\/section>/);
+    assert.ok(versoMapa, "A segunda página do mapa deve existir.");
+    assert.doesNotMatch(versoMapa[1], /<header>|<div class="rule">/);
     assert.match(html, /frente e verso, virar na borda longa e 1 cópia/i);
+    assert.match(html, /\.page:last-of-type\{page-break-after:auto;break-after:auto\}/);
     assert.deepEqual(
       [...html.matchAll(/data-recipient="([^"]+)"/g)].map(match => match[1]),
       ["2110","2110","2101","2101","1808","1808"]
