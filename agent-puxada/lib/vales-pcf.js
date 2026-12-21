@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { execFileSync, spawnSync } = require("child_process");
-const { resolvePowerShellExe } = require("./powershell");
+const { resolveWindowsSystemTool, parseDefaultPrinterRegistryOutput } = require("./windows-tools");
 
 const SUMATRA_VERSION = "3.6.1";
 const SUMATRA_URL = "https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip";
@@ -336,13 +336,39 @@ function preparePcfDocuments(input, buffers, rootDir) {
 
 function detectDefaultPrinter() {
   if (process.platform !== "win32") throw new Error("Impressão automática exige Windows no computador ADM.");
-  const powershell = resolvePowerShellExe();
-  const script = "$p=Get-CimInstance Win32_Printer | Where-Object { $_.Default -eq $true } | Select-Object -First 1 -ExpandProperty Name; if($p){$p}";
-  const printer = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
-    windowsHide: true, encoding: "utf8", timeout: 15000
-  }).trim();
-  if (!printer) throw new Error("Nenhuma impressora padrão está configurada no Windows ADM. Defina a impressora padrão e tente novamente.");
-  return printer;
+  const registryKey = "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows";
+  let output;
+  try {
+    output = execFileSync(
+      resolveWindowsSystemTool("reg.exe"),
+      ["query", registryKey, "/v", "Device"],
+      { windowsHide: true, encoding: "utf8", timeout: 15000 }
+    );
+  } catch (error) {
+    throw new Error(
+      "Não foi possível consultar a impressora padrão do Windows pelo registro do usuário: " +
+      (error && error.message ? error.message : String(error))
+    );
+  }
+  return parseDefaultPrinterRegistryOutput(output);
+}
+
+function findSumatraExecutable(directory, depth) {
+  const currentDepth = Number(depth || 0);
+  const entries = fs.readdirSync(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isFile() && /^SumatraPDF.*\.exe$/i.test(entry.name)) {
+      return path.join(directory, entry.name);
+    }
+  }
+  if (currentDepth >= 2) return "";
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      const found = findSumatraExecutable(path.join(directory, entry.name), currentDepth + 1);
+      if (found) return found;
+    }
+  }
+  return "";
 }
 
 async function ensureSumatra(rootDir) {
@@ -357,14 +383,25 @@ async function ensureSumatra(rootDir) {
   if (digest !== SUMATRA_SHA256) throw new Error("O pacote SumatraPDF não passou na verificação SHA-256; nenhum documento foi impresso.");
   const zipPath = path.join(folder, "SumatraPDF-" + SUMATRA_VERSION + "-64.zip");
   fs.writeFileSync(zipPath, zip);
-  const command = "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath '" +
-    zipPath.replace(/'/g, "''") + "' -DestinationPath '" + folder.replace(/'/g, "''") + "' -Force; " +
-    "$f=Get-ChildItem -LiteralPath '" + folder.replace(/'/g, "''") + "' -Filter 'SumatraPDF*.exe' | Select-Object -First 1; " +
-    "if(-not $f){throw 'SumatraPDF.exe não encontrado no pacote'}; Copy-Item -LiteralPath $f.FullName -Destination '" +
-    exe.replace(/'/g, "''") + "' -Force";
-  execFileSync(resolvePowerShellExe(), ["-NoProfile", "-NonInteractive", "-Command", command], {
-    windowsHide: true, encoding: "utf8", timeout: 60000
+
+  const tar = resolveWindowsSystemTool("tar.exe");
+  const extraction = spawnSync(tar, ["-xf", zipPath, "-C", folder], {
+    windowsHide: true,
+    encoding: "utf8",
+    timeout: 60000,
+    maxBuffer: 1024 * 1024
   });
+  if (extraction.error) {
+    throw new Error("Falha ao extrair o pacote SumatraPDF com tar.exe: " + extraction.error.message);
+  }
+  if (extraction.status !== 0) {
+    const detail = String(extraction.stderr || extraction.stdout || "").trim().slice(0, 500);
+    throw new Error("Falha ao extrair o pacote SumatraPDF (código " + extraction.status + "). " + detail);
+  }
+
+  const extractedExe = findSumatraExecutable(folder, 0);
+  if (!extractedExe) throw new Error("SumatraPDF.exe não foi encontrado no pacote oficial extraído.");
+  if (path.resolve(extractedExe) !== path.resolve(exe)) fs.copyFileSync(extractedExe, exe);
   if (!fs.existsSync(exe)) throw new Error("SumatraPDF não foi instalado no diretório local do agente.");
   return exe;
 }
