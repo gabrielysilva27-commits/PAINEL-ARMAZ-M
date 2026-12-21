@@ -343,12 +343,12 @@ function buildPrintPreviewHtml(pages, reportDate) {
     'html,body{margin:0;padding:0;color:#111;background:#e7e7e7;font-family:Arial,sans-serif}' +
     '.print-guidance{width:210mm;margin:8mm auto 3mm;padding:4mm 5mm;background:#fff;border:1px solid #b8c7d9;border-radius:2mm;font-size:10pt;line-height:1.45}' +
     '.page{width:210mm;height:297mm;margin:8mm auto;background:#fff;padding:7.76mm 6.35mm 6mm;overflow:hidden;page-break-after:always;break-after:page;box-shadow:0 1mm 4mm rgba(0,0,0,.15)}' +
-    '.page:last-child{page-break-after:auto;break-after:auto}' +
+    '.page:last-of-type{page-break-after:auto;break-after:auto}' +
     '.page.blank{padding:0}' +
     'header{font-family:Arial,sans-serif;font-size:9.3pt;font-weight:700;line-height:11pt;white-space:nowrap;overflow:hidden}' +
     '.rule{height:0;border-top:.55pt solid #555;margin-top:1.45mm}' +
     'pre{font-family:"Courier New",monospace;line-height:6.65pt;white-space:pre;margin:4.2mm 0 0;padding:0;overflow:hidden;color:#111}' +
-    '@media print{html,body{background:#fff}.print-guidance{display:none!important}.page{margin:0;box-shadow:none}.page:last-child{page-break-after:auto;break-after:auto}}' +
+    '@media print{html,body{background:#fff}.print-guidance{display:none!important}.page{margin:0;box-shadow:none}.page:last-of-type{page-break-after:auto;break-after:auto}}' +
     '</style></head><body>' +
     '<aside class="print-guidance"><strong>Configuração recomendada:</strong> papel A4, retrato, frente e verso, virar na borda longa e 1 cópia. Cada recebedor começa na frente de uma folha e recebe seu mapa completo.</aside>' +
     pageMarkup +
