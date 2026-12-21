@@ -244,14 +244,16 @@ async function main() {
       return;
     }
 
-    const desktopStatus = desktopGate.status(existingEdge, IDLE_REQUIRED_MS);
-    if (desktopStatus !== "ready") {
-      await controlTowerApi.defer({
-        job_id:jobId,
-        reason:"Desktop bloqueado ou em uso; a rotina "+input.routine_code+" aguarda o computador ficar livre."
-      });
-      log("03.05.26 devolvida à fila: computador não está livre.");
-      return;
+    if (desktopGate.requiresIdleDesktop(input.routine_code)) {
+      const desktopStatus = desktopGate.status(existingEdge, IDLE_REQUIRED_MS);
+      if (desktopStatus !== "ready") {
+        await controlTowerApi.defer({
+          job_id:jobId,
+          reason:"Desktop bloqueado ou em uso; a rotina "+input.routine_code+" aguarda o computador ficar livre."
+        });
+        log(input.routine_code+" devolvida à fila: computador não está livre.");
+        return;
+      }
     }
 
     let heartbeatTimer = null;
@@ -503,28 +505,26 @@ async function main() {
       await maybeSync031120(false);
       await maybeSyncOor(false);
       await ocpSync.sync(api,promax,config,ROOT,log);
-      // Keep the scheduler alive while the operator is using the computer.
-      // Only browser interaction waits for an idle, unlocked desktop.
+      // A impressão PCF usa somente PDFs já gerados e SumatraPDF em segundo
+      // plano; não controla o Promax nem precisa da janela ociosa.
       const desktopStatus = desktopGate.status(existingEdge, IDLE_REQUIRED_MS);
-      if (desktopStatus !== "ready") {
-        await sleep(5000);
-        continue;
-      }
+      const desktopReady = desktopStatus === "ready";
 
-      // A fila da Control Tower é independente da fila Puxada. O agente
-      // consulta a Tower primeiro quando o desktop está livre e só então
-      // continua com a fila antiga se não houver uma tarefa da Tower.
+      // A Control Tower pode retirar PCF_PRINT mesmo durante o uso do desktop.
+      // As rotinas que interagem com o Promax continuam protegidas pela trava.
       try {
-        const towerResponse = await controlTowerApi.poll();
+        const towerResponse = await controlTowerApi.poll({ desktop_ready: desktopReady });
         if (towerResponse && towerResponse.job) {
-          const taskStillQuiet = existingEdge.desktopUnlocked() &&
-            (existingEdge.idleMilliseconds() ?? 0) >= IDLE_REQUIRED_MS;
+          const input = towerResponse.job.input && typeof towerResponse.job.input === "object"
+            ? towerResponse.job.input : {};
+          const taskNeedsIdle = desktopGate.requiresIdleDesktop(input.routine_code);
+          const taskStillQuiet = !taskNeedsIdle || desktopGate.status(existingEdge, IDLE_REQUIRED_MS) === "ready";
           if (!taskStillQuiet) {
             await controlTowerApi.defer({
               job_id:towerResponse.job.id,
               reason:"Desktop voltou a ser usado após a reserva da tarefa."
             });
-            log("03.05.26 devolvida à fila: houve atividade no computador.");
+            log(String(input.routine_code || "Rotina")+" devolvida à fila: houve atividade no computador.");
           } else {
             await runControlTowerJob(towerResponse.job);
           }
@@ -534,6 +534,13 @@ async function main() {
         }
       } catch (towerError) {
         log("Fila da Control Tower indisponível: "+(towerError.message||String(towerError)),true);
+      }
+
+      // Enquanto o desktop estiver ativo, não consulte a fila antiga nem
+      // execute rotinas que dependem da interface do Promax.
+      if (!desktopReady) {
+        await sleep(5000);
+        continue;
       }
 
       const response = await api.poll(await info());

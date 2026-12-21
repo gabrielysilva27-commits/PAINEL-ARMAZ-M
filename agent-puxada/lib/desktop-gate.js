@@ -19,4 +19,8 @@ function status(edge, requiredMs) {
   return Number.isFinite(idle) && idle >= threshold ? "ready" : "desktop-active";
 }
 
-module.exports = { status };
+function requiresIdleDesktop(routineCode) {
+  return String(routineCode || "") !== "PCF_PRINT";
+}
+
+module.exports = { status, requiresIdleDesktop };

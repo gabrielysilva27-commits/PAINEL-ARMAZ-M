@@ -37,3 +37,10 @@ test("desktop gate fails closed when native checks throw", () => {
     idleMilliseconds: () => { throw new Error("idle probe failed"); }
   }, 30000), "desktop-active");
 });
+
+
+test("PCF_PRINT is background work and does not require an idle desktop", () => {
+  assert.equal(desktopGate.requiresIdleDesktop("PCF_PRINT"), false);
+  assert.equal(desktopGate.requiresIdleDesktop("PCF_GENERATE"), true);
+  assert.equal(desktopGate.requiresIdleDesktop("03.05.26"), true);
+});

@@ -40,7 +40,7 @@ class ControlTowerApi {
   }
 
   ping(info) { return this.call("agent_ping", info || {}); }
-  poll() { return this.call("agent_poll", {}); }
+  poll(payload) { return this.call("agent_poll", payload || {}); }
   heartbeat(payload) { return this.call("agent_heartbeat", payload); }
   prepareUpload(payload) { return this.call("agent_upload_prepare", payload); }
   preparePcfSources(payload) { return this.call("agent_pcf_sources", payload, 30000); }
