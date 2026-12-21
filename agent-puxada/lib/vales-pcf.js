@@ -183,7 +183,24 @@ function extractPromaxPages(buffer) {
     if (!pages.has(map)) pages.set(map, []);
     pages.get(map).push({ pageNo, lines });
   }
-  for (const list of pages.values()) list.sort((a, b) => a.pageNo - b.pageNo);
+  for (const [map, list] of pages.entries()) {
+    list.sort((a, b) => a.pageNo - b.pageNo);
+    const seenPageContent = new Set();
+    const uniquePages = [];
+    for (const page of list) {
+      // O Promax pode repetir o mesmo conteúdo do mapa em páginas
+      // sequenciais. O número "Pag." é o único campo ignorado na comparação.
+      const fingerprint = page.lines.map((line, index) => {
+        let value = String(line || "");
+        if (index === 0) value = value.replace(/\bPag\.\s*\d+\b/i, "Pag.");
+        return normalize(value);
+      }).join("\n").trim();
+      if (seenPageContent.has(fingerprint)) continue;
+      seenPageContent.add(fingerprint);
+      uniquePages.push(page);
+    }
+    pages.set(map, uniquePages);
+  }
   return pages;
 }
 
