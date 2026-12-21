@@ -41,6 +41,7 @@ function sleep(ms) {
 
 
 const backfill031120=require('./lib/backfill031120');
+const pcfCleanup=require("./lib/pcf-cleanup");
 const IDLE_REQUIRED_MS = 30000;
 
 function loadConfig() {
@@ -233,6 +234,7 @@ async function main() {
   let lastControlTowerPresence = null;
   process.on("SIGINT", function () { stopping = true; });
   process.on("SIGTERM", function () { stopping = true; });
+  let lastPcfCleanupDate = "";
 
   async function runControlTowerJob(towerJob) {
     const jobId = towerJob && towerJob.id;
@@ -495,6 +497,14 @@ async function main() {
   while (!stopping) {
     let job = null;
     try {
+      const pcfDay = pcfCleanup.localDateKey();
+      if (pcfDay !== lastPcfCleanupDate) {
+        const cleanup = pcfCleanup.cleanupPcfArtifacts(ROOT);
+        lastPcfCleanupDate = pcfDay;
+        if (cleanup.removedOutputDirs || cleanup.removedPreviewFiles) {
+          log("Limpeza diária PCF (" + cleanup.currentDay + "): " + cleanup.removedOutputDirs + " pasta(s) de geração e " + cleanup.removedPreviewFiles + " prévia(s) temporária(s) removidas. PDFs salvos pelo operador não são afetados.");
+        }
+      }
       if (Date.now()-lastBackgroundPing>=30000) {
         lastBackgroundPing=Date.now();
         const agentInfo = await info();
