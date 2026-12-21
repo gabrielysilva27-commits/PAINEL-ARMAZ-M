@@ -4,7 +4,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { cleanupPcfArtifacts, localDateKey } = require("../lib/pcf-cleanup");
+const { cleanupPcfArtifacts, localDateKey, runDailyPcfCleanup } = require("../lib/pcf-cleanup");
 
 const beforeMidnight = new Date("2026-12-22T02:59:59.000Z");
 const afterMidnight = new Date("2026-12-22T03:00:00.000Z");
@@ -42,4 +42,22 @@ assert.strictEqual(fs.existsSync(oldPreview), false);
 assert.strictEqual(fs.existsSync(todayPreview), true);
 
 fs.rmSync(temp, { recursive: true, force: true });
+const transitionTemp = fs.mkdtempSync(path.join(os.tmpdir(), "pcf-cleanup-transition-"));
+const transitionAgent = path.join(transitionTemp, "agent-puxada");
+const transitionOutput = path.join(transitionAgent, "pcf-output");
+fs.mkdirSync(path.join(transitionOutput, "20261220"), { recursive: true });
+fs.writeFileSync(path.join(transitionOutput, "20261220", "prior.pdf"), "prior");
+const firstDay = runDailyPcfCleanup(transitionAgent, new Date("2026-12-21T15:00:00.000Z"));
+assert.strictEqual(firstDay.initialized, true);
+assert.strictEqual(firstDay.performed, false);
+assert.strictEqual(fs.existsSync(path.join(transitionOutput, "20261220")), true);
+const sameDay = runDailyPcfCleanup(transitionAgent, new Date("2026-12-21T20:00:00.000Z"));
+assert.strictEqual(sameDay.performed, false);
+const nextDay = runDailyPcfCleanup(transitionAgent, new Date("2026-12-22T03:00:00.000Z"));
+assert.strictEqual(nextDay.performed, true);
+assert.strictEqual(nextDay.removedOutputDirs, 1);
+assert.strictEqual(fs.existsSync(path.join(transitionOutput, "20261220")), false);
+assert.strictEqual(fs.readFileSync(path.resolve(transitionAgent, "..", "data", "pcf-cleanup-date.txt"), "utf8").trim(), "2026-12-22");
+fs.rmSync(transitionTemp, { recursive: true, force: true });
+
 console.log("pcf-cleanup.test.js: OK");
