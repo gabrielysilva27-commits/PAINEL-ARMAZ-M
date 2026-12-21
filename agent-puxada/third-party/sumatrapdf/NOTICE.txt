@@ -1,0 +1,13 @@
+SUMATRAPDF — COMPONENTE DE TERCEIROS
+Versão empacotada: 3.6.1, 64-bit, portable.
+Executável oficial, sem modificações, obtido de:
+https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip
+SHA-256 do ZIP oficial:
+98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544
+
+Projeto e código-fonte correspondente (tag 3.6.1rel):
+https://github.com/sumatrapdfreader/sumatrapdf/tree/3.6.1rel
+Arquivo-fonte:
+https://github.com/sumatrapdfreader/sumatrapdf/archive/refs/tags/3.6.1rel.zip
+
+Licenciamento: conforme AUTHORS do projeto, a maior parte do código é GPL v3; partes em src/utils e src/mui são BSD; devido à licença do MuPDF, a seção 13 da AGPL v3 também se aplica. Consulte os arquivos COPYING, COPYING.BSD e MUPDF-COPYING-AGPL3 incluídos nesta pasta e o código-fonte correspondente. O binário de terceiros não foi modificado.
