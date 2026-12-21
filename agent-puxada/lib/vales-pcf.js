@@ -421,7 +421,7 @@ async function openPrintPreview(documentPath) {
       resolve();
     });
   });
-  return { opened: true, viewer: "Aplicativo padrão de PDF do Windows", path: absolutePath };
+  return { opened: true, viewer: "Navegador padrão do Windows", path: absolutePath };
 }
 
 async function printDocuments(documents, rootDir) {
