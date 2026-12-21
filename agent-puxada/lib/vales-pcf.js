@@ -334,7 +334,7 @@ function buildPrintPreviewHtml(pages, reportDate) {
       '</pre></section>';
   }).join("\n");
   const rawDate = String(reportDate || "");
-  const dateParts = rawDate.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  const dateParts = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const safeDate = escapeHtml(dateParts ? dateParts[3] + "/" + dateParts[2] + "/" + dateParts[1] : rawDate);
   return '<!doctype html>\n<html lang="pt-BR"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -466,7 +466,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
 
   const printPreviewPages = buildDuplexPrintPages(documents, pages);
   const duplexSheetCount = printPreviewPages.length / 2;
-  const reportDateParts = String(input.report_date || "").match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  const reportDateParts = String(input.report_date || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const previewDate = reportDateParts
     ? reportDateParts[3] + "-" + reportDateParts[2] + "-" + reportDateParts[1]
     : "sem-data";
