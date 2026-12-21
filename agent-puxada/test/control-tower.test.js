@@ -19,6 +19,10 @@ async function run() {
                 team: { signed_url: "https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/sign/torre-logistica/team.csv?token=test" },
                 prestacao: { signed_url: "https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/sign/torre-logistica/prestacao.csv?token=test" }
               } }
+            : action === "agent_pcf_print_documents"
+              ? { documents: [{ id: "doc-1", file_name: "PCF_531058_2110.pdf", signed_url: "https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/sign/torre-logistica/doc.pdf?token=test" }] }
+            : action === "agent_pcf_generate_finish"
+              ? { ok: true, output: { stage: "ready-for-operator-print" } }
             : action === "agent_pcf_register"
               ? { documents: [{ id: "doc-1", file_name: "PCF_531058_2110.pdf" }] }
               : { ok: true, node: { id: "node-test", slot_code: "ADM" } };
@@ -45,7 +49,13 @@ async function run() {
   assert.equal(downloaded.toString("utf8"), "source bytes");
   const registered = await client.registerPcfDocuments({ job_id: "job-1", documents: [] });
   assert.equal(registered.documents[0].id, "doc-1");
+  const printQueue = await client.preparePcfPrintDocuments({ job_id: "job-1" });
+  assert.equal(printQueue.documents[0].id, "doc-1");
+  const pdf = await client.downloadSigned(printQueue.documents[0].signed_url);
+  assert.equal(pdf.toString("utf8"), "source bytes");
   await client.updatePcfDocument({ job_id: "job-1", document_id: "doc-1", status: "printing" });
+  const generatedFinish = await client.finishPcfGeneration({ job_id: "job-1", output: {} });
+  assert.equal(generatedFinish.output.stage, "ready-for-operator-print");
   await client.finishPcfJob({ job_id: "job-1", printer: "Printer 1", output: {} });
   await client.complete({ job_id: "job-1", files: [] });
   await client.defer({ job_id: "job-1", reason: "teste" });
@@ -56,7 +66,7 @@ async function run() {
   assert.equal(JSON.parse(requests[1].options.body).action, "agent_poll");
   assert.equal(JSON.parse(requests[2].options.body).action, "agent_heartbeat");
   assert.equal(requests[3].options.headers["x-agent-token"], "pa_test_token_for_local_test_000000");
-  assert.equal(requests.filter(x => x.url === DEFAULT_ENDPOINT).length, 11);
+  assert.equal(requests.filter(x => x.url === DEFAULT_ENDPOINT).length, 13);
 
   const failingClient = new ControlTowerApi("pa_test_token_for_local_test_000000", async () => ({
     ok: false,
