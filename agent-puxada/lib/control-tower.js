@@ -49,6 +49,7 @@ class ControlTowerApi {
   updatePcfDocument(payload) { return this.call("agent_pcf_document_state", payload, 30000); }
   finishPcfGeneration(payload) { return this.call("agent_pcf_generate_finish", payload, 30000); }
   finishPcfJob(payload) { return this.call("agent_pcf_finish", payload, 30000); }
+  finishPcfPreview(payload) { return this.call("agent_pcf_preview_finish", payload, 30000); }
   complete(payload) { return this.call("agent_complete", payload, 30000); }
   fail(payload) { return this.call("agent_fail", payload); }
   defer(payload) { return this.call("agent_defer", payload); }

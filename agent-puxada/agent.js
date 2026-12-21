@@ -67,7 +67,7 @@ async function main() {
       await api.updateState({
         agent_version: VERSION,
         updater_version: updater.UPDATER_VERSION,
-        capabilities: ["CONTROL_TOWER_BRIDGE_V1","EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","PCF_TWO_STAGE_PRINT_V1","OOR_020502_AUTO",],
+        capabilities: ["CONTROL_TOWER_BRIDGE_V1","EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","PCF_TWO_STAGE_PRINT_V1","PCF_BROWSER_PRINT_PREVIEW_V1","OOR_020502_AUTO",],
         update_status: "current",
         update_target_version: VERSION
       }).catch(function(){});
@@ -77,7 +77,7 @@ async function main() {
       await api.updateState({
         agent_version: VERSION,
         updater_version: updater.UPDATER_VERSION,
-        capabilities: ["CONTROL_TOWER_BRIDGE_V1","VALES_REPORT_030526","EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","PCF_TWO_STAGE_PRINT_V1","OOR_020502_AUTO",],
+        capabilities: ["CONTROL_TOWER_BRIDGE_V1","VALES_REPORT_030526","EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","PCF_TWO_STAGE_PRINT_V1","PCF_BROWSER_PRINT_PREVIEW_V1","OOR_020502_AUTO",],
         update_status: "failed",
         update_target_version: VERSION,
         update_error: "Abrir Promax: " + message
@@ -115,7 +115,7 @@ async function main() {
       hostname: os.hostname(),
       agent_version: VERSION,
       updater_version: updater.UPDATER_VERSION,
-      capabilities: ["EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","PCF_TWO_STAGE_PRINT_V1","OOR_020502_AUTO","USER_IDLE_GATE",edgeAvailable ? "EDGE_NATIVE_AVAILABLE" : "EDGE_PROBE_UNAVAILABLE", desktopUnlocked ? "EDGE_DESKTOP_UNLOCKED" : "EDGE_DESKTOP_LOCKED", idleMs===null ? "EDGE_IDLE_UNKNOWN" : (idleMs < IDLE_REQUIRED_MS ? "EDGE_IDLE_LT_30S" : "EDGE_IDLE_GTE_30S")],
+      capabilities: ["EDGE_NORMAL_STATUS_" + promax.normalEdgeStatus(),"020501_SYNC","03023601_OCP_SYNC","ABC_MONTHLY_030519","PROMAX_NORMAL_EDGE_ONLY","PROMAX_DIRECT_CONTROL_PROBE","PROMAX_CALIBRATION_LOCK","PROMAX_DYNAMIC_DRIVER_PORT","PROMAX_DRIVER_BOOT_DIAGNOSTICS","PROMAX_CLASSIFICATION_DEPOT","PROMAX_SESSION_REUSE","PROMAX_CSV_HEADER_DETECT","PROMAX_CSV_LEGACY_DOM","PROMAX_CSV_NATIVE_CLICK","PROMAX_CSV_CONFIGURED_DOWNLOAD_DIRS","PROMAX_CSV_TRUSTED_KEY","PROMAX_CSV_AUTHENTICATED_CAPTURE","PROMAX_EXCEL_COM_CAPTURE","AUTO_UPDATE_V2","RELEASE_SHA256","UPDATE_ROLLBACK","FUTURE_JOBS_V1","PCF_TWO_STAGE_PRINT_V1","PCF_BROWSER_PRINT_PREVIEW_V1","OOR_020502_AUTO","USER_IDLE_GATE",edgeAvailable ? "EDGE_NATIVE_AVAILABLE" : "EDGE_PROBE_UNAVAILABLE", desktopUnlocked ? "EDGE_DESKTOP_UNLOCKED" : "EDGE_DESKTOP_LOCKED", idleMs===null ? "EDGE_IDLE_UNKNOWN" : (idleMs < IDLE_REQUIRED_MS ? "EDGE_IDLE_LT_30S" : "EDGE_IDLE_GTE_30S")],
       calibration_ready: calibrationReady,
       readiness_error: readinessError
     };
@@ -277,7 +277,7 @@ async function main() {
       const routineName = routineCode === "03.05.26" ? "Relatório de Vales"
         : routineCode === "03.11.29" ? "Escala de Equipe"
           : routineCode === "03.03.22" ? "Relatório de Prestação de Contas"
-            : routineCode === "PCF_GENERATE" ? "Geração dos PCFs para revisão" : "Envio dos PCFs gerados à impressora";
+            : routineCode === "PCF_GENERATE" ? "Geração dos PCFs para revisão" : "Abrir a tela de impressão dos PCFs gerados";
       log("Control Tower: iniciando "+routineCode+" — "+routineName+" ("+reportDate+").");
 
       if (routineCode === "PCF_GENERATE") {
@@ -333,6 +333,27 @@ async function main() {
           });
         }
 
+
+        if (!generated.print_preview?.pdf_path || !generated.print_preview?.pdf_file_name ||
+            !generated.print_preview?.html_path || !generated.print_preview?.html_file_name ||
+            !generated.print_preview?.page_count) {
+          throw new Error("O PDF consolidado e a tela HTML de impressão não foram gerados corretamente.");
+        }
+        const previewPdfBytes = fs.readFileSync(generated.print_preview.pdf_path);
+        const previewPdfUpload = await controlTowerApi.prepareUpload({
+          job_id:jobId,
+          file_name:generated.print_preview.pdf_file_name,
+          content_type:"application/pdf"
+        });
+        await controlTowerApi.uploadSigned(previewPdfUpload,previewPdfBytes);
+        const previewHtmlBytes = fs.readFileSync(generated.print_preview.html_path);
+        const previewHtmlUpload = await controlTowerApi.prepareUpload({
+          job_id:jobId,
+          file_name:generated.print_preview.html_file_name,
+          content_type:"text/html; charset=utf-8"
+        });
+        await controlTowerApi.uploadSigned(previewHtmlUpload,previewHtmlBytes);
+
         const registered = await controlTowerApi.registerPcfDocuments({
           job_id:jobId,
           prestacao_batch_id:input.source_prestacao_batch_id,
@@ -358,6 +379,13 @@ async function main() {
             vale_total_cents:generated.vale_total_cents,
             generated_count:generated.document_count,
             stage:"ready-for-operator-print",
+            print_preview:{
+              storage_path:previewHtmlUpload.path,
+              file_name:generated.print_preview.html_file_name,
+              page_count:generated.print_preview.page_count,
+              pdf_storage_path:previewPdfUpload.path,
+              pdf_file_name:generated.print_preview.pdf_file_name
+            },
             maps:generated.maps
           }
         });
@@ -368,58 +396,37 @@ async function main() {
       if (routineCode === "PCF_PRINT") {
         const queued = await controlTowerApi.preparePcfPrintDocuments({ job_id:jobId });
         const records = Array.isArray(queued.documents) ? queued.documents : [];
-        if (!records.length || records.length > 200) {
-          throw new Error("A Control Tower não retornou uma lista válida de PCFs reservados para impressão.");
+        const preview = queued.print_preview || {};
+        if (!records.length || records.length > 200 || !preview.signed_url || !preview.file_name) {
+          throw new Error("A Control Tower não retornou uma tela HTML válida para a pré-visualização.");
         }
-        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(),"pcf-print-"));
-        let printer = "Impressora padrão do Windows";
-        let submittedCount = 0;
-        try {
-          for (const record of records) {
-            const bytes = await controlTowerApi.downloadSigned(record.signed_url);
-            if (bytes.length < 8 || bytes.subarray(0,5).toString("ascii") !== "%PDF-") {
-              throw new Error("O arquivo "+record.file_name+" não é um PDF válido. Nenhum envio foi feito para este documento.");
-            }
-                        const safeName = path.basename(String(record.file_name || "pcf.pdf")).replace(/[<>:"\/\\|?*]/g,"_");
-            const localPath = path.join(tempDir,String(record.id)+"-"+safeName);
-            fs.writeFileSync(localPath,bytes);
-            const document = Object.assign({},record,{path:localPath});
+        const bytes = await controlTowerApi.downloadSigned(preview.signed_url);
+        const htmlHead = bytes.subarray(0,512).toString("utf8").replace(/^\uFEFF/,"").trimStart().toLowerCase();
+        if (!htmlHead.startsWith("<!doctype html") || !htmlHead.includes("<html")) {
+          throw new Error("A tela consolidada de impressão não é um HTML válido. Nenhuma impressão foi enviada.");
+        }
+        const previewDir = path.resolve(ROOT,"..","data","pcf-print-preview");
+        fs.mkdirSync(previewDir,{recursive:true});
+        const safeDate = reportDate.replace(/[^0-9-]/g,"") || "sem-data";
+        const safeName = path.basename(String(preview.file_name || "PCF_IMPRESSAO.html")).replace(/[^A-Za-z0-9._-]/g,"_");
+        const localPath = path.join(previewDir,jobId.slice(0,8)+"-"+safeName);
+        fs.writeFileSync(localPath,bytes);
 
-            await controlTowerApi.updatePcfDocument({
-              job_id:jobId,document_id:record.id,status:"printing",
-              print_target:"Impressora padrão do Windows"
-            });
-            try {
-              const sent = await valesPcf.printDocuments([document],ROOT);
-              printer = sent.printer || printer;
-              await controlTowerApi.updatePcfDocument({
-                job_id:jobId,document_id:record.id,status:"printed",print_target:printer
-              });
-              submittedCount++;
-              log("PCF enviado ao driver da impressora: mapa "+record.map_number+" · "+record.recipient_name+
-                " · R$ "+valesPcf.moneyBR(Number(record.amount_cents||0))+".");
-            } catch (printError) {
-              await controlTowerApi.updatePcfDocument({
-                job_id:jobId,document_id:record.id,status:"failed",
-                error_message:printError && printError.message ? printError.message : String(printError)
-              }).catch(()=>{});
-              throw printError;
-            }
+        const opened = await valesPcf.openPrintPreview(localPath);
+        await controlTowerApi.finishPcfPreview({
+          job_id:jobId,
+          output:{
+            report_date:reportDate,
+            document_count:records.length,
+            page_count:Number(preview.page_count||0),
+            preview_file_name:preview.file_name,
+            local_preview_path:localPath,
+            viewer:opened.viewer,
+            stage:"print-preview-opened",
+            print_semantics:"operator-confirms-in-browser"
           }
-          await controlTowerApi.finishPcfJob({
-            job_id:jobId,
-            printer,
-            output:{
-              report_date:reportDate,
-              document_count:records.length,
-              printed_count:submittedCount,
-              stage:"submitted-to-printer"
-            }
-          });
-          log("Control Tower: "+submittedCount+" PCFs enviados ao driver da impressora padrão ("+printer+").");
-        } finally {
-          fs.rmSync(tempDir,{recursive:true,force:true});
-        }
+        });
+        log("Control Tower: tela de impressão dos "+records.length+" PCFs aberta no navegador. O diálogo de impressão foi solicitado automaticamente; nenhuma impressão será enviada sem confirmação do operador.");
         return;
       }
 

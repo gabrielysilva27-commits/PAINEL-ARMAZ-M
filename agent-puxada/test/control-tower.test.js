@@ -23,6 +23,8 @@ async function run() {
               ? { documents: [{ id: "doc-1", file_name: "PCF_531058_2110.pdf", signed_url: "https://fixiaftyvsrwdaxszina.supabase.co/storage/v1/object/sign/torre-logistica/doc.pdf?token=test" }] }
             : action === "agent_pcf_generate_finish"
               ? { ok: true, output: { stage: "ready-for-operator-print" } }
+              : action === "agent_pcf_preview_finish"
+                ? { ok: true, output: { stage: "print-preview-opened" } }
             : action === "agent_pcf_register"
               ? { documents: [{ id: "doc-1", file_name: "PCF_531058_2110.pdf" }] }
               : { ok: true, node: { id: "node-test", slot_code: "ADM" } };
@@ -56,6 +58,8 @@ async function run() {
   await client.updatePcfDocument({ job_id: "job-1", document_id: "doc-1", status: "printing" });
   const generatedFinish = await client.finishPcfGeneration({ job_id: "job-1", output: {} });
   assert.equal(generatedFinish.output.stage, "ready-for-operator-print");
+  const previewFinish = await client.finishPcfPreview({ job_id: "job-1", output: { page_count: 4 } });
+  assert.equal(previewFinish.output.stage, "print-preview-opened");
   await client.finishPcfJob({ job_id: "job-1", printer: "Printer 1", output: {} });
   await client.complete({ job_id: "job-1", files: [] });
   await client.defer({ job_id: "job-1", reason: "teste" });
@@ -67,7 +71,7 @@ async function run() {
   assert.equal(JSON.parse(requests[1].options.body).desktop_ready, false);
   assert.equal(JSON.parse(requests[2].options.body).action, "agent_heartbeat");
   assert.equal(requests[3].options.headers["x-agent-token"], "pa_test_token_for_local_test_000000");
-  assert.equal(requests.filter(x => x.url === DEFAULT_ENDPOINT).length, 13);
+  assert.equal(requests.filter(x => x.url === DEFAULT_ENDPOINT).length, 14);
 
   const failingClient = new ControlTowerApi("pa_test_token_for_local_test_000000", async () => ({
     ok: false,
