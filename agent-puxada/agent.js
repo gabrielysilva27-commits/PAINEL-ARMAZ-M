@@ -419,6 +419,14 @@ async function main() {
             report_date:reportDate,
             document_count:records.length,
             page_count:Number(preview.page_count||0),
+            sheet_count:Number(preview.sheet_count || Math.ceil(Number(preview.page_count||0) / 2)),
+            print_configuration:{
+              paper:"A4",
+              orientation:"portrait",
+              copies:1,
+              duplex:"long-edge",
+              sides_per_recipient:2
+            },
             preview_file_name:preview.file_name,
             local_preview_path:localPath,
             viewer:opened.viewer,
@@ -426,7 +434,7 @@ async function main() {
             print_semantics:"operator-confirms-in-browser"
           }
         });
-        log("Control Tower: tela de impressão dos "+records.length+" PCFs aberta no navegador. O diálogo de impressão foi solicitado automaticamente; nenhuma impressão será enviada sem confirmação do operador.");
+        log("Control Tower: tela de impressão dos "+records.length+" PCFs aberta. Configuração recomendada: A4, frente e verso (virar na borda longa), uma cópia. Cada recebedor começa na frente de uma folha. Confirme a opção duplex na janela do navegador; nenhuma impressão é enviada automaticamente.");
         return;
       }
 
