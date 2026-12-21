@@ -333,6 +333,18 @@ async function main() {
           });
         }
 
+
+        if (!generated.print_preview?.path || !generated.print_preview?.file_name || !generated.print_preview?.page_count) {
+          throw new Error("O PDF consolidado para pré-visualização não foi gerado corretamente.");
+        }
+        const previewBytes = fs.readFileSync(generated.print_preview.path);
+        const previewUpload = await controlTowerApi.prepareUpload({
+          job_id:jobId,
+          file_name:generated.print_preview.file_name,
+          content_type:"application/pdf"
+        });
+        await controlTowerApi.uploadSigned(previewUpload,previewBytes);
+
         const registered = await controlTowerApi.registerPcfDocuments({
           job_id:jobId,
           prestacao_batch_id:input.source_prestacao_batch_id,
@@ -358,6 +370,11 @@ async function main() {
             vale_total_cents:generated.vale_total_cents,
             generated_count:generated.document_count,
             stage:"ready-for-operator-print",
+            print_preview:{
+              storage_path:previewUpload.path,
+              file_name:generated.print_preview.file_name,
+              page_count:generated.print_preview.page_count
+            },
             maps:generated.maps
           }
         });
@@ -368,58 +385,35 @@ async function main() {
       if (routineCode === "PCF_PRINT") {
         const queued = await controlTowerApi.preparePcfPrintDocuments({ job_id:jobId });
         const records = Array.isArray(queued.documents) ? queued.documents : [];
-        if (!records.length || records.length > 200) {
-          throw new Error("A Control Tower não retornou uma lista válida de PCFs reservados para impressão.");
+        const preview = queued.print_preview || {};
+        if (!records.length || records.length > 200 || !preview.signed_url || !preview.file_name) {
+          throw new Error("A Control Tower não retornou um PDF consolidado válido para a pré-visualização.");
         }
-        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(),"pcf-print-"));
-        let printer = "Impressora padrão do Windows";
-        let submittedCount = 0;
-        try {
-          for (const record of records) {
-            const bytes = await controlTowerApi.downloadSigned(record.signed_url);
-            if (bytes.length < 8 || bytes.subarray(0,5).toString("ascii") !== "%PDF-") {
-              throw new Error("O arquivo "+record.file_name+" não é um PDF válido. Nenhum envio foi feito para este documento.");
-            }
-                        const safeName = path.basename(String(record.file_name || "pcf.pdf")).replace(/[<>:"\/\\|?*]/g,"_");
-            const localPath = path.join(tempDir,String(record.id)+"-"+safeName);
-            fs.writeFileSync(localPath,bytes);
-            const document = Object.assign({},record,{path:localPath});
+        const bytes = await controlTowerApi.downloadSigned(preview.signed_url);
+        if (bytes.length < 8 || bytes.subarray(0,5).toString("ascii") !== "%PDF-") {
+          throw new Error("O arquivo consolidado não é um PDF válido. Nenhum documento foi impresso.");
+        }
+        const previewDir = path.resolve(ROOT,"..","data","pcf-print-preview");
+        fs.mkdirSync(previewDir,{recursive:true});
+        const safeDate = reportDate.replace(/[^0-9-]/g,"") || "sem-data";
+        const localPath = path.join(previewDir,"PCF_CONSOLIDADO_"+safeDate+"_"+jobId.slice(0,8)+".pdf");
+        fs.writeFileSync(localPath,bytes);
 
-            await controlTowerApi.updatePcfDocument({
-              job_id:jobId,document_id:record.id,status:"printing",
-              print_target:"Impressora padrão do Windows"
-            });
-            try {
-              const sent = await valesPcf.printDocuments([document],ROOT);
-              printer = sent.printer || printer;
-              await controlTowerApi.updatePcfDocument({
-                job_id:jobId,document_id:record.id,status:"printed",print_target:printer
-              });
-              submittedCount++;
-              log("PCF enviado ao driver da impressora: mapa "+record.map_number+" · "+record.recipient_name+
-                " · R$ "+valesPcf.moneyBR(Number(record.amount_cents||0))+".");
-            } catch (printError) {
-              await controlTowerApi.updatePcfDocument({
-                job_id:jobId,document_id:record.id,status:"failed",
-                error_message:printError && printError.message ? printError.message : String(printError)
-              }).catch(()=>{});
-              throw printError;
-            }
+        const opened = await valesPcf.openPrintPreview(localPath);
+        await controlTowerApi.finishPcfPreview({
+          job_id:jobId,
+          output:{
+            report_date:reportDate,
+            document_count:records.length,
+            page_count:Number(preview.page_count||0),
+            preview_file_name:preview.file_name,
+            local_preview_path:localPath,
+            viewer:opened.viewer,
+            stage:"print-preview-opened",
+            print_semantics:"operator-confirms-in-browser"
           }
-          await controlTowerApi.finishPcfJob({
-            job_id:jobId,
-            printer,
-            output:{
-              report_date:reportDate,
-              document_count:records.length,
-              printed_count:submittedCount,
-              stage:"submitted-to-printer"
-            }
-          });
-          log("Control Tower: "+submittedCount+" PCFs enviados ao driver da impressora padrão ("+printer+").");
-        } finally {
-          fs.rmSync(tempDir,{recursive:true,force:true});
-        }
+        });
+        log("Control Tower: pré-visualização dos "+records.length+" PCFs aberta no visualizador de PDF do Windows. Nenhum documento foi enviado à impressora; o operador escolherá impressora, páginas e vias.");
         return;
       }
 
