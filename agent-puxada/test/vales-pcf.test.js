@@ -117,7 +117,7 @@ function run() {
 
     for (const doc of result.documents) {
       assert.equal(fs.readFileSync(doc.path).subarray(0, 8).toString("ascii"), "%PDF-1.4");
-      assert.equal(doc.page_count, 1);
+      assert.equal(doc.page_count, 2);
     }
     assert.equal(moneyBR(5900), "59,00");
     assert.equal(moneyBR(4496), "44,96");
