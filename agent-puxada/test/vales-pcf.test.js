@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { preparePcfDocuments, moneyBR, resolvePowerShellExe } = require("../lib/vales-pcf");
+const { preparePcfDocuments, moneyBR, buildSumatraPrintArgs } = require("../lib/vales-pcf");
 
 const vales = [
   "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
@@ -26,28 +26,9 @@ const prestacao = [
 ].join("\r\n");
 
 function run() {
-  const expectedPowerShell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
-  assert.equal(
-    resolvePowerShellExe(
-      { SystemRoot: "C:\\Windows" },
-      "x64",
-      candidate => candidate === expectedPowerShell
-    ),
-    expectedPowerShell
-  );
-  const expectedSysnative = "C:\\Windows\\Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe";
-  assert.equal(
-    resolvePowerShellExe(
-      { SystemRoot: "C:\\Windows", PROCESSOR_ARCHITEW6432: "AMD64" },
-      "ia32",
-      candidate => candidate === expectedSysnative
-    ),
-    expectedSysnative
-  );
-  assert.throws(
-    () => resolvePowerShellExe({ SystemRoot: "C:\\Windows" }, "x64", () => false),
-    /PowerShell não encontrado/
-  );
+  assert.deepEqual(buildSumatraPrintArgs("C:\\PCF\\mapa.pdf"), [
+    "-print-to-default", "-silent", "-print-settings", "fit,paper=A4", "C:\\PCF\\mapa.pdf"
+  ]);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pcf-auto-"));
   try {
     const result = preparePcfDocuments({
