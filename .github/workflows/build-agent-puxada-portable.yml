@@ -54,7 +54,7 @@ jobs:
             throw "O pacote SumatraPDF não passou na verificação SHA-256."
           }
           Expand-Archive -Path $zip -DestinationPath $out -Force
-          $exe = Get-ChildItem $out -Filter "SumatraPDF.exe" -File -Recurse | Select-Object -First 1
+          $exe = Get-ChildItem $out -Filter "SumatraPDF*.exe" -File -Recurse | Select-Object -First 1
           if (-not $exe) { throw "SumatraPDF.exe não foi encontrado no pacote oficial." }
           "SUMATRA_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Publish portable launcher
