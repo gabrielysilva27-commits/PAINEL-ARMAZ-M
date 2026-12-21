@@ -378,7 +378,7 @@ async function main() {
             if (bytes.length < 8 || bytes.subarray(0,5).toString("ascii") !== "%PDF-") {
               throw new Error("O arquivo "+record.file_name+" não é um PDF válido. Nenhum envio foi feito para este documento.");
             }
-            const safeName = path.basename(String(record.file_name || "pcf.pdf")).replace(/[<>:"/\\|?*]/g,"_");
+            const safeName = path.basename(String(record.file_name || "pcf.pdf")).replace(/[<>:"\\/\\\\|?*]/g,"_");
             const localPath = path.join(tempDir,String(record.id)+"-"+safeName);
             fs.writeFileSync(localPath,bytes);
             const document = Object.assign({},record,{path:localPath});
