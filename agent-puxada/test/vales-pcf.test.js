@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { preparePcfDocuments, moneyBR, buildSumatraPrintArgs, extractPromaxPages } = require("../lib/vales-pcf");
+const { preparePcfDocuments, moneyBR, buildSumatraPrintArgs, extractPromaxPages, buildDuplexPrintPages } = require("../lib/vales-pcf");
 
 const vales = [
   "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
@@ -20,9 +20,13 @@ const team = [
 
 const prestacao = [
   "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.058 de 18/12/2026 19/12/2026 Pag. 1",
-  "Conteudo do mapa 531058 - pagina 1",
-  "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.036 de 18/12/2026 19/12/2026 Pag. 2",
-  "Conteudo do mapa 531036 - pagina 2"
+  "Conteudo do mapa 531058 - notas e clientes",
+  "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.058 de 18/12/2026 19/12/2026 Pag. 2",
+  "Conteudo do mapa 531058 - vasilhame e resumo financeiro",
+  "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.036 de 18/12/2026 19/12/2026 Pag. 3",
+  "Conteudo do mapa 531036 - notas e clientes",
+  "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.036 de 18/12/2026 19/12/2026 Pag. 4",
+  "Conteudo do mapa 531036 - vasilhame e resumo financeiro"
 ].join("\r\n");
 
 
@@ -41,6 +45,20 @@ function testDuplicatePagesAreRemovedWithoutDroppingContinuations() {
   const pages = extractPromaxPages(Buffer.from(report, "latin1")).get("531058");
   assert.deepEqual(pages.map(page => page.pageNo), [19, 21]);
   assert.equal(pages.length, 2);
+}
+
+function testOddPageRecipientGetsBlankBackside() {
+  const pagesByMap = new Map([["531058", [{pageNo: 19, lines: ["Página única do mapa"]}]]]);
+  const pages = buildDuplexPrintPages([{
+    map_number: "531058",
+    recipient_code: "2110",
+    recipient_name: "IVAN dos Santos Araujo",
+    amount_cents: 5900
+  }], pagesByMap);
+  assert.equal(pages.length, 2);
+  assert.equal(pages[0].blank, false);
+  assert.equal(pages[1].blank, true);
+  assert.equal(pages[1].recipient_code, "2110");
 }
 
 function run() {
@@ -64,10 +82,13 @@ function run() {
     assert.equal(result.document_count, 3);
     assert.equal(result.vale_total_cents, 16295);
     assert.equal(result.assigned_total_cents, 16295);
-    assert.equal(result.print_preview.page_count, 3);
+    assert.equal(result.print_preview.page_count, 6);
+    assert.equal(result.print_preview.sheet_count, 3);
+    assert.equal(result.print_preview.copies, 1);
+    assert.equal(result.print_preview.duplex_mode, "long-edge");
     assert.equal(fs.readFileSync(result.print_preview.pdf_path).subarray(0,8).toString("ascii"), "%PDF-1.4");
     const previewText = fs.readFileSync(result.print_preview.pdf_path, "latin1");
-    assert.match(previewText, /ViewerPreferences << \/NumCopies 1 >>/);
+    assert.match(previewText, /ViewerPreferences << \/NumCopies 1 \/Duplex \/DuplexFlipLongEdge >>/);
     assert.match(previewText, /LUCAS SOARES Pereira/);
     assert.match(previewText, /IVAN dos Santos Araujo/);
     assert.match(previewText, /Guilherme Chaves RAMOS/);
@@ -76,7 +97,13 @@ function run() {
     assert.match(html, /LUCAS SOARES Pereira/);
     assert.match(html, /IVAN dos Santos Araujo/);
     assert.match(html, /Guilherme Chaves RAMOS/);
-    assert.equal((html.match(/class="page"/g) || []).length, 3);
+    assert.equal((html.match(/class="page"/g) || []).length, 6);
+    assert.match(html, /frente e verso, virar na borda longa e 1 cópia/i);
+    assert.deepEqual(
+      [...html.matchAll(/data-recipient="([^"]+)"/g)].map(match => match[1]),
+      ["2110","2110","2101","2101","1808","1808"]
+    );
+    assert.equal((html.match(/data-blank="true"/g) || []).length, 0);
 
     const firstMap = result.documents.filter(item => item.map_number === "531058");
     assert.equal(firstMap.length, 2);
@@ -102,6 +129,7 @@ function run() {
 
 try {
   testDuplicatePagesAreRemovedWithoutDroppingContinuations();
+  testOddPageRecipientGetsBlankBackside();
   run();
 }
 catch (error) {
