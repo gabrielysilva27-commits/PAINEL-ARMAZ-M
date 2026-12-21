@@ -408,7 +408,7 @@ async function main() {
         const previewDir = path.resolve(ROOT,"..","data","pcf-print-preview");
         fs.mkdirSync(previewDir,{recursive:true});
         const safeDate = reportDate.replace(/[^0-9-]/g,"") || "sem-data";
-        const safeName = path.basename(String(preview.file_name || "PCF_IMPRESSAO.html")).replace(/[<>:"/\\|?*]/g,"_");
+        const safeName = path.basename(String(preview.file_name || "PCF_IMPRESSAO.html")).replace(/[^A-Za-z0-9._-]/g,"_");
         const localPath = path.join(previewDir,jobId.slice(0,8)+"-"+safeName);
         fs.writeFileSync(localPath,bytes);
 
