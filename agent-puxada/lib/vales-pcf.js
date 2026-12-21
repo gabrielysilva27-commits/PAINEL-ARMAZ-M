@@ -365,6 +365,20 @@ function preparePcfDocuments(input, buffers, rootDir) {
   const documents = [];
   const selectedMaps = new Set(vales.map(item => item.map));
   const centsTotal = vales.reduce((sum, item) => sum + item.amountCents, 0);
+  const customizationsByMap = new Map();
+  const customizations = Array.isArray(input.pcf_customizations) ? input.pcf_customizations : [];
+  if (customizations.length > selectedMaps.size) {
+    throw new Error("A personalização contém mapas que não pertencem ao relatório de vales.");
+  }
+  for (const item of customizations) {
+    const map = digits(item && item.map_number);
+    const recipients = item && Array.isArray(item.recipients) ? item.recipients : [];
+    if (!/^\\d{6}$/.test(map) || !selectedMaps.has(map) || customizationsByMap.has(map) ||
+        recipients.length < 1 || recipients.length > 2) {
+      throw new Error("Personalização de mapa inválida. Informe um ou dois ajudantes por mapa.");
+    }
+    customizationsByMap.set(map, recipients);
+  }
 
   for (const vale of vales) {
     const crew = team.get(vale.map);
@@ -384,7 +398,35 @@ function preparePcfDocuments(input, buffers, rootDir) {
     }
 
     let receivers;
-    if (crew.helpers.length >= 2) {
+    const customization = customizationsByMap.get(vale.map);
+    if (customization) {
+      // Se houver ajudantes no mapa, somente eles podem receber o vale.
+      // O motorista só é recebedor quando a escala não lista ajudantes.
+      const eligible = crew.helpers.length
+        ? crew.helpers
+        : [{ code: crew.driverCode, name: crew.driverName, role: "Motorista" }];
+      const seenRecipients = new Set();
+      receivers = customization.map(item => {
+        const code = digits(item.code);
+        const amountCents = Number(item.amount_cents);
+        const person = eligible.find(candidate => digits(candidate.code) === code);
+        if (!person || seenRecipients.has(code) ||
+            !Number.isSafeInteger(amountCents) || amountCents <= 0) {
+          throw new Error("Mapa " + vale.map + ": personalização contém recebedor inválido ou valor não positivo.");
+        }
+        seenRecipients.add(code);
+        const helperIndex = crew.helpers.findIndex(candidate => digits(candidate.code) === code);
+        const role = helperIndex >= 0
+          ? (crew.helpers.length === 1 ? "Ajudante" : "Ajudante " + (helperIndex + 1))
+          : "Motorista";
+        return { ...person, amountCents, role };
+      });
+      const customizedTotal = receivers.reduce((sum, receiver) => sum + receiver.amountCents, 0);
+      if (!receivers.length || receivers.length > eligible.length || customizedTotal !== vale.amountCents) {
+        throw new Error("Mapa " + vale.map + ": os valores personalizados precisam somar exatamente R$ " +
+          moneyBR(vale.amountCents) + " e incluir um ou dois ajudantes válidos.");
+      }
+    } else if (crew.helpers.length >= 2) {
       const first = Math.ceil(vale.amountCents / 2);
       const second = vale.amountCents - first;
       receivers = [
