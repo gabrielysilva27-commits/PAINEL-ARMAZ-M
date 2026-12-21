@@ -129,6 +129,7 @@ jobs:
           node agent-puxada/test/control-tower.test.js
           node --check agent-puxada/lib/update.js
           node --check agent-puxada/lib/promax.js
+          node agent-puxada/test/powershell.test.js
           node --check agent-puxada/lib/vales-pcf.js
           node agent-puxada/test/vales-pcf.test.js
           node --check agent-puxada/lib/csv020501.js
