@@ -129,6 +129,58 @@ function run() {
     );
     assert.equal((html.match(/data-blank="true"/g) || []).length, 0);
 
+    const customizedSingle = preparePcfDocuments({
+      report_date: "2026-12-18",
+      source_vales_batch_id: "vales-source",
+      source_team_batch_id: "team-source",
+      source_prestacao_batch_id: "prestacao-source",
+      pcf_customizations: [{
+        map_number: "531058",
+        recipients: [{ code: "2110", amount_cents: 11799 }]
+      }]
+    }, {
+      vales: Buffer.from(vales, "latin1"),
+      team: Buffer.from(team, "latin1"),
+      prestacao: Buffer.from(prestacao, "latin1")
+    }, temp);
+    assert.equal(customizedSingle.document_count, 2);
+    assert.equal(customizedSingle.assigned_total_cents, customizedSingle.vale_total_cents);
+    assert.equal(customizedSingle.documents.filter(item => item.map_number === "531058").length, 1);
+    assert.equal(customizedSingle.documents.find(item => item.map_number === "531058").recipient_code, "2110");
+    assert.equal(customizedSingle.documents.find(item => item.map_number === "531058").amount_cents, 11799);
+    assert.equal(customizedSingle.documents.find(item => item.map_number === "531036").recipient_role, "Motorista");
+    assert.equal(customizedSingle.documents.find(item => item.map_number === "531036").amount_cents, 4496);
+
+    const customizedSplit = preparePcfDocuments({
+      report_date: "2026-12-18",
+      pcf_customizations: [{
+        map_number: "531058",
+        recipients: [
+          { code: "2110", amount_cents: 7000 },
+          { code: "2101", amount_cents: 4799 }
+        ]
+      }]
+    }, {
+      vales: Buffer.from(vales, "latin1"),
+      team: Buffer.from(team, "latin1"),
+      prestacao: Buffer.from(prestacao, "latin1")
+    }, temp);
+    assert.equal(customizedSplit.documents.find(item => item.map_number === "531058" && item.recipient_code === "2110").amount_cents, 7000);
+    assert.equal(customizedSplit.documents.find(item => item.map_number === "531058" && item.recipient_code === "2101").amount_cents, 4799);
+    assert.equal(customizedSplit.assigned_total_cents, customizedSplit.vale_total_cents);
+
+    assert.throws(() => preparePcfDocuments({
+      report_date: "2026-12-18",
+      pcf_customizations: [{
+        map_number: "531058",
+        recipients: [{ code: "2110", amount_cents: 7000 }]
+      }]
+    }, {
+      vales: Buffer.from(vales, "latin1"),
+      team: Buffer.from(team, "latin1"),
+      prestacao: Buffer.from(prestacao, "latin1")
+    }, temp), /precisam somar exatamente/);
+
     const firstMap = result.documents.filter(item => item.map_number === "531058");
     assert.equal(firstMap.length, 2);
     assert.equal(firstMap.find(item => item.recipient_code === "2110").amount_cents, 5900);
