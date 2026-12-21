@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { preparePcfDocuments, moneyBR, buildSumatraPrintArgs, extractPromaxPages, buildDuplexPrintPages } = require("../lib/vales-pcf");
+const { preparePcfDocuments, moneyBR, buildSumatraPrintArgs, extractPromaxPages, buildDuplexPrintPages, buildPrintPreviewHtml, makePdf } = require("../lib/vales-pcf");
 
 const vales = [
   "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
@@ -59,6 +59,18 @@ function testOddPageRecipientGetsBlankBackside() {
   assert.equal(pages[0].blank, false);
   assert.equal(pages[1].blank, true);
   assert.equal(pages[1].recipient_code, "2110");
+  const html = buildPrintPreviewHtml(pages, "2026-12-18");
+  assert.match(html, /<section class="page blank"[^>]*data-blank="true"[^>]*><\\/section>/);
+  assert.doesNotMatch(html, /data-blank="true"[^>]*>\\s*<header>/);
+
+  const pdfPath = path.join(os.tmpdir(), "pcf-duplex-blank-" + process.pid + ".pdf");
+  makePdf([["Página da frente"], []], ["Recebedor", ""], pdfPath);
+  const pdfText = fs.readFileSync(pdfPath, "latin1");
+  const streams = [...pdfText.matchAll(/stream\\n([\\s\\S]*?)endstream/g)];
+  assert.equal(streams.length, 2);
+  assert.match(streams[0][1], /Página|Pag/);
+  assert.equal(streams[1][1], "");
+  fs.rmSync(pdfPath, { force: true });
 }
 
 function run() {
