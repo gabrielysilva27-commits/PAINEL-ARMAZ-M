@@ -51,4 +51,35 @@ function cleanupPcfArtifacts(agentRoot, now = new Date()) {
   return { currentDay, removedOutputDirs, removedPreviewFiles };
 }
 
-module.exports = { localDateKey, cleanupPcfArtifacts };
+function runDailyPcfCleanup(agentRoot, now = new Date()) {
+  const currentDay = localDateKey(now);
+  const dataRoot = path.resolve(agentRoot, "..", "data");
+  const markerPath = path.join(dataRoot, "pcf-cleanup-date.txt");
+  fs.mkdirSync(dataRoot, { recursive: true });
+  let previousDay = "";
+  try {
+    previousDay = fs.readFileSync(markerPath, "utf8").trim();
+  } catch (_) {
+    previousDay = "";
+  }
+
+  // First launch initializes the marker without deleting files mid-day.
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(previousDay)) {
+    fs.writeFileSync(markerPath, currentDay + "\\n", "utf8");
+    return { currentDay, performed: false, initialized: true, removedOutputDirs: 0, removedPreviewFiles: 0 };
+  }
+  if (previousDay === currentDay) {
+    return { currentDay, performed: false, initialized: false, removedOutputDirs: 0, removedPreviewFiles: 0 };
+  }
+  // Clock rollback should never trigger deletion of newer temporary files.
+  if (previousDay > currentDay) {
+    fs.writeFileSync(markerPath, currentDay + "\\n", "utf8");
+    return { currentDay, performed: false, initialized: false, removedOutputDirs: 0, removedPreviewFiles: 0 };
+  }
+
+  const result = cleanupPcfArtifacts(agentRoot, now);
+  fs.writeFileSync(markerPath, currentDay + "\\n", "utf8");
+  return { ...result, performed: true, initialized: false };
+}
+
+module.exports = { localDateKey, cleanupPcfArtifacts, runDailyPcfCleanup };
