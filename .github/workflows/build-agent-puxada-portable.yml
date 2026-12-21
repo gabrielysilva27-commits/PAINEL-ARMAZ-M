@@ -80,6 +80,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$dist\runtime" | Out-Null
           New-Item -ItemType Directory -Force -Path "$dist\app\lib" | Out-Null
           New-Item -ItemType Directory -Force -Path "$dist\app\printer" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$dist\licenses\SumatraPDF" | Out-Null
           New-Item -ItemType Directory -Force -Path "$dist\driver" | Out-Null
           New-Item -ItemType Directory -Force -Path "$dist\data" | Out-Null
 
@@ -91,6 +92,7 @@ jobs:
           Copy-Item "agent-puxada\package.json" "$dist\app\package.json"
           Copy-Item "agent-puxada\lib\*" "$dist\app\lib\" -Recurse
           Copy-Item "$env:SUMATRA_EXE" "$dist\app\printer\SumatraPDF.exe"
+          Copy-Item "agent-puxada\third-party\sumatrapdf\*" "$dist\licenses\SumatraPDF\"
           Copy-Item "agent-puxada\native\build\Release\existing_edge.node" "$dist\app\lib\existing_edge.node"
           Copy-Item "$env:RUNNER_TEMP\iedriver\IEDriverServer.exe" "$dist\driver\IEDriverServer.exe"
           Copy-Item "agent-puxada\portable\README-PORTATIL.txt" "$dist\LEIA-ME.txt"
@@ -101,6 +103,7 @@ jobs:
           $upd = Join-Path $PWD "dist\AtualizacaoAgentePuxadaV2"
           New-Item -ItemType Directory -Force -Path "$upd\app\lib" | Out-Null
           New-Item -ItemType Directory -Force -Path "$upd\app\printer" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$upd\licenses\SumatraPDF" | Out-Null
           New-Item -ItemType Directory -Force -Path "$upd\driver" | Out-Null
           Copy-Item "agent-puxada\agent.js" "$upd\app\agent.js"
           Copy-Item "agent-puxada\update-runner.js" "$upd\app\update-runner.js"
@@ -108,6 +111,7 @@ jobs:
           Copy-Item "agent-puxada\package.json" "$upd\app\package.json"
           Copy-Item "agent-puxada\lib\*" "$upd\app\lib\" -Recurse
           Copy-Item "$env:SUMATRA_EXE" "$upd\app\printer\SumatraPDF.exe"
+          Copy-Item "agent-puxada\third-party\sumatrapdf\*" "$upd\licenses\SumatraPDF\"
           Copy-Item "agent-puxada\native\build\Release\existing_edge.node" "$upd\app\lib\existing_edge.node"
           Copy-Item "$env:RUNNER_TEMP\iedriver\IEDriverServer.exe" "$upd\driver\IEDriverServer.exe"
           Set-Content "$upd\LEIA-ME-ATUALIZACAO.txt" @"
@@ -129,6 +133,10 @@ jobs:
             "$base\app\lib\promax.js",
             "$base\app\lib\control-tower.js",
             "$base\app\printer\SumatraPDF.exe",
+            "$base\licenses\SumatraPDF\NOTICE.txt",
+            "$base\licenses\SumatraPDF\COPYING",
+            "$base\licenses\SumatraPDF\COPYING.BSD",
+            "$base\licenses\SumatraPDF\MUPDF-COPYING-AGPL3",
             "$base\app\lib\existing_edge.node",
             "$base\app\lib\csv020501.js",
             "$base\app\lib\csv020502.js",
