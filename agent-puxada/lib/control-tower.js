@@ -44,8 +44,10 @@ class ControlTowerApi {
   heartbeat(payload) { return this.call("agent_heartbeat", payload); }
   prepareUpload(payload) { return this.call("agent_upload_prepare", payload); }
   preparePcfSources(payload) { return this.call("agent_pcf_sources", payload, 30000); }
+  preparePcfPrintDocuments(payload) { return this.call("agent_pcf_print_documents", payload, 30000); }
   registerPcfDocuments(payload) { return this.call("agent_pcf_register", payload, 30000); }
   updatePcfDocument(payload) { return this.call("agent_pcf_document_state", payload, 30000); }
+  finishPcfGeneration(payload) { return this.call("agent_pcf_generate_finish", payload, 30000); }
   finishPcfJob(payload) { return this.call("agent_pcf_finish", payload, 30000); }
   complete(payload) { return this.call("agent_complete", payload, 30000); }
   fail(payload) { return this.call("agent_fail", payload); }
