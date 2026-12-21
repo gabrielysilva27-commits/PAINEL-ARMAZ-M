@@ -333,10 +333,12 @@ function buildPrintPreviewHtml(pages, reportDate) {
       lines.map(escapeHtml).join("\n") +
       '</pre></section>';
   }).join("\n");
-  const safeDate = escapeHtml(String(reportDate || ""));
+  const rawDate = String(reportDate || "");
+  const dateParts = rawDate.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  const safeDate = escapeHtml(dateParts ? dateParts[3] + "/" + dateParts[2] + "/" + dateParts[1] : rawDate);
   return '<!doctype html>\n<html lang="pt-BR"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>PCFs para impressão - ' + safeDate + ' | A4 frente e verso, borda longa, 1 via</title>' +
+    '<title>VALES - ' + safeDate + '</title>' +
     '<style>' +
     '@page{size:A4 portrait;margin:0}' +
     '*{box-sizing:border-box}' +
@@ -464,15 +466,18 @@ function preparePcfDocuments(input, buffers, rootDir) {
 
   const printPreviewPages = buildDuplexPrintPages(documents, pages);
   const duplexSheetCount = printPreviewPages.length / 2;
-  const previewDate = String(input.report_date || "").replace(/[^0-9-]/g, "") || "sem-data";
-  const previewFileName = "PCF_CONSOLIDADO_" + previewDate + ".pdf";
+  const reportDateParts = String(input.report_date || "").match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  const previewDate = reportDateParts
+    ? reportDateParts[3] + "-" + reportDateParts[2] + "-" + reportDateParts[1]
+    : "sem-data";
+  const previewFileName = "VALES_" + previewDate + ".pdf";
   const previewPath = path.join(outDir, previewFileName);
   const previewResult = makePdf(
     printPreviewPages.map(page => page.lines),
     printPreviewPages.map(page => page.title),
     previewPath
   );
-  const htmlFileName = "PCF_IMPRESSAO_" + previewDate + ".html";
+  const htmlFileName = "VALES_" + previewDate + ".html";
   const htmlPath = path.join(outDir, htmlFileName);
   fs.writeFileSync(htmlPath, buildPrintPreviewHtml(printPreviewPages, input.report_date), "utf8");
 
