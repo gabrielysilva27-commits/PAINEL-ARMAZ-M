@@ -92,6 +92,17 @@ function pick(record, ...names) {
   return "";
 }
 
+function pickTitleNumbers(record) {
+  const titles = [];
+  for (const [key, rawValue] of Object.entries(record || {})) {
+    if (!/^(?:NR|NUMERO)(?:\s+DO)?\s+TITULO(?:\s+\d+)?$/.test(key)) continue;
+    const value = String(rawValue ?? "").trim();
+    if (!value || /^0+$/.test(value.replace(/\s+/g, ""))) continue;
+    titles.push(value);
+  }
+  return titles;
+}
+
 function parseMoneyCents(value) {
   let text = String(value ?? "").replace(/[^\d,.-]/g, "");
   if (!text) return null;
@@ -122,14 +133,15 @@ function readVales(buffer) {
     const plate = pick(row, "Placa").replace(/\s/g, "").toUpperCase();
     const driverCode = digits(pick(row, "Cod Mot/Aju"));
     const driverName = pick(row, "Nome Mot/Aju");
-    // "NUMERO TITULO" é o número real da nota. A coluna "Vale"
-    // identifica o vale do relatório e nunca deve aparecer em TÍTULOS.
-    const titleNumber = pick(row, "NUMERO TITULO", "NUMERO DO TITULO", "NUMERO DE TITULO");
+    // O relatório 03.05.26 informa os números das notas nas colunas
+    // "Nr Titulo 1" até "Nr Titulo 10". Também aceitamos o cabeçalho
+    // consolidado "NUMERO TITULO". A coluna "Vale" nunca é título da nota.
+    const titleNumbers = pickTitleNumbers(row);
     if (amountCents === null || amountCents <= 0 || !plate || !driverCode) {
       throw new Error("03.05.26: linha " + row.__row + " sem mapa, placa, motorista ou valor válido.");
     }
-    if (!titleNumber) {
-      throw new Error("03.05.26: linha " + row.__row + " sem NUMERO TITULO. A coluna Vale não pode substituir o número da nota.");
+    if (!titleNumbers.length) {
+      throw new Error("03.05.26: linha " + row.__row + " sem número em NUMERO TITULO ou NR TITULO 1-10. A coluna Vale não pode substituir o número da nota.");
     }
     const existing = vales.get(map);
     if (existing) {
@@ -137,11 +149,11 @@ function readVales(buffer) {
         throw new Error("03.05.26: o mapa " + map + " aparece com placas/motoristas divergentes.");
       }
       existing.amountCents += amountCents;
-      existing.titleNumbers.push(titleNumber);
+      existing.titleNumbers.push(...titleNumbers);
     } else {
       vales.set(map, {
         map, plate, driverCode, driverName,
-        amountCents, titleNumbers: [titleNumber]
+        amountCents, titleNumbers
       });
     }
   }
