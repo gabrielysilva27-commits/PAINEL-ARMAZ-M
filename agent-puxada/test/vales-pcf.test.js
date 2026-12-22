@@ -7,9 +7,9 @@ const path = require("node:path");
 const { preparePcfDocuments, moneyBR, buildSumatraPrintArgs, extractPromaxPages, buildDuplexPrintPages, buildPrintPreviewHtml, makePdf } = require("../lib/vales-pcf");
 
 const vales = [
-  "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
-  "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;77.143",
-  "531036;RJM5A09;1.808;Wellington Coutinho TEXEIRA;44,96;77.150"
+  "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;NUMERO TITULO;Vale",
+  "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;957.154;77.143",
+  "531036;RJM5A09;1.808;Wellington Coutinho TEXEIRA;44,96;957.150;77.150"
 ].join("\r\n");
 
 const team = [
@@ -94,6 +94,11 @@ function run() {
     assert.equal(result.document_count, 3);
     assert.equal(result.vale_total_cents, 16295);
     assert.equal(result.assigned_total_cents, 16295);
+    assert.deepEqual(result.maps.find(item => item.map_number === "531058").vale_references, ["957.154"]);
+    assert.deepEqual(result.maps.find(item => item.map_number === "531036").vale_references, ["957.150"]);
+    assert.deepEqual(result.documents.find(item => item.map_number === "531058").vale_references, ["957.154"]);
+    assert.ok(!JSON.stringify(result.maps).includes("77.143"));
+    assert.ok(!JSON.stringify(result.maps).includes("77.150"));
     assert.equal(result.print_preview.page_count, 6);
     assert.equal(result.print_preview.sheet_count, 3);
     assert.equal(result.print_preview.copies, 1);
@@ -200,6 +205,18 @@ function run() {
     }
     assert.equal(moneyBR(5900), "59,00");
     assert.equal(moneyBR(4496), "44,96");
+
+    const legacyValesWithoutTitleNumber = [
+      "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
+      "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;77.143"
+    ].join("\\r\\n");
+    assert.throws(() => preparePcfDocuments({
+      report_date: "2026-12-18"
+    }, {
+      vales: Buffer.from(legacyValesWithoutTitleNumber, "latin1"),
+      team: Buffer.from(team, "latin1"),
+      prestacao: Buffer.from(prestacao, "latin1")
+    }, temp), /sem NUMERO TITULO/);
     console.log("Geração de PCFs por mapa, rateio e motorista sem ajudantes: OK");
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
