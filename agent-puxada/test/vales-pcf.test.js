@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { preparePcfDocuments, moneyBR, buildSumatraPrintArgs, extractPromaxPages, buildDuplexPrintPages, buildPrintPreviewHtml, makePdf } = require("../lib/vales-pcf");
+const { preparePcfDocuments, readVales, moneyBR, buildSumatraPrintArgs, extractPromaxPages, buildDuplexPrintPages, buildPrintPreviewHtml, makePdf } = require("../lib/vales-pcf");
 
 const vales = [
   "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;NUMERO TITULO;Vale",
@@ -206,6 +206,33 @@ function run() {
     assert.equal(moneyBR(5900), "59,00");
     assert.equal(moneyBR(4496), "44,96");
 
+
+    const nrTituloHeaders = [
+      "Emissao","Vale","Cod Transportadora","Nome Transportadora","Placa",
+      "Cod Mot/Aju","Nome Mot/Aju","Nr Conta","Vencimento","Valor","Percentual",
+      "Caixa","Nr Titulo 1","Nr Titulo 2","Nr Titulo 3","Nr Titulo 4",
+      "Nr Titulo 5","Nr Titulo 6","Nr Titulo 7","Nr Titulo 8","Nr Titulo 9",
+      "Nr Titulo 10","Historico","Motivo","Mapa"
+    ];
+    const nrTituloRows = [
+      ["21/12/2026","77.158","85.567","MAGNO BARCELLOS VENT","LRN5576","2.030","Magno BARCELLOS Vent","62","22/12/2026","134,88","55,72","0","958673","0","0","0","0","0","0","0","0","0","","04","531725"],
+      ["21/12/2026","77.159","85.606","BRUNO BAPTISTA DE FR","RKE5B86","2.042","Bruno Baptista FRANÇ","63","22/12/2026","100,57","41,55","0","958675","0","0","0","0","0","0","0","0","0","","05","531726"],
+      ["21/12/2026","77.160","85.489","ALEXSANDER ELIAS FER","LUJ9A05","1.988","ALEXSANDER Elias Fer","62","22/12/2026","6,60","2,73","0","958674","0","0","0","0","0","0","0","0","0","","06","531740"]
+    ];
+    const nrTituloCsv = [nrTituloHeaders.join(";"), ...nrTituloRows.map(row=>row.join(";"))].join("\r\n");
+    const nrTituloParsed = readVales(Buffer.from(nrTituloCsv,"latin1"));
+    assert.deepEqual(nrTituloParsed.map(item=>item.map), ["531725","531726","531740"]);
+    assert.deepEqual(nrTituloParsed.map(item=>item.titleNumbers), [["958673"],["958675"],["958674"]]);
+    assert.ok(!JSON.stringify(nrTituloParsed).includes("77.158"));
+    assert.ok(!JSON.stringify(nrTituloParsed).includes("77.159"));
+    assert.ok(!JSON.stringify(nrTituloParsed).includes("77.160"));
+
+    const multiTitleCsv = [
+      "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Nr Titulo 1;Nr Titulo 2;Nr Titulo 3;Vale",
+      "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;958673;958674;0;77.143"
+    ].join("\r\n");
+    assert.deepEqual(readVales(Buffer.from(multiTitleCsv,"latin1"))[0].titleNumbers, ["958673","958674"]);
+
     const legacyValesWithoutTitleNumber = [
       "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
       "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;77.143"
@@ -216,7 +243,7 @@ function run() {
       vales: Buffer.from(legacyValesWithoutTitleNumber, "latin1"),
       team: Buffer.from(team, "latin1"),
       prestacao: Buffer.from(prestacao, "latin1")
-    }, temp), /sem NUMERO TITULO/);
+    }, temp), /sem número em NUMERO TITULO/);
     console.log("Geração de PCFs por mapa, rateio e motorista sem ajudantes: OK");
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
