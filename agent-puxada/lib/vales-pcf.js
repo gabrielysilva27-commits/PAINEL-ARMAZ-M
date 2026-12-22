@@ -122,9 +122,14 @@ function readVales(buffer) {
     const plate = pick(row, "Placa").replace(/\s/g, "").toUpperCase();
     const driverCode = digits(pick(row, "Cod Mot/Aju"));
     const driverName = pick(row, "Nome Mot/Aju");
-    const valeRef = pick(row, "Vale");
+    // "NUMERO TITULO" é o número real da nota. A coluna "Vale"
+    // identifica o vale do relatório e nunca deve aparecer em TÍTULOS.
+    const titleNumber = pick(row, "NUMERO TITULO", "NUMERO DO TITULO", "NUMERO DE TITULO");
     if (amountCents === null || amountCents <= 0 || !plate || !driverCode) {
       throw new Error("03.05.26: linha " + row.__row + " sem mapa, placa, motorista ou valor válido.");
+    }
+    if (!titleNumber) {
+      throw new Error("03.05.26: linha " + row.__row + " sem NUMERO TITULO. A coluna Vale não pode substituir o número da nota.");
     }
     const existing = vales.get(map);
     if (existing) {
@@ -132,11 +137,11 @@ function readVales(buffer) {
         throw new Error("03.05.26: o mapa " + map + " aparece com placas/motoristas divergentes.");
       }
       existing.amountCents += amountCents;
-      if (valeRef) existing.valeRefs.push(valeRef);
+      existing.titleNumbers.push(titleNumber);
     } else {
       vales.set(map, {
         map, plate, driverCode, driverName,
-        amountCents, valeRefs: valeRef ? [valeRef] : []
+        amountCents, titleNumbers: [titleNumber]
       });
     }
   }
@@ -449,7 +454,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
       const result = makePdf(sourcePages.map(page => page.lines), title, filePath);
       documents.push({
         map_number: vale.map,
-        vale_references: vale.valeRefs,
+        vale_references: vale.titleNumbers,
         plate: vale.plate,
         driver_code: crew.driverCode,
         driver_name: crew.driverName,
@@ -493,7 +498,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
   return {
     report_date: input.report_date,
     map_count: vales.length,
-    vale_count: vales.reduce((n, item) => n + item.valeRefs.length, 0),
+    vale_count: vales.reduce((n, item) => n + item.titleNumbers.length, 0),
     document_count: documents.length,
     vale_total_cents: centsTotal,
     assigned_total_cents: assignedCents,
@@ -509,7 +514,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
     },
     maps: vales.map(item => ({
       map_number: item.map, plate: item.plate, driver_code: item.driverCode,
-      driver_name: item.driverName, vale_references: item.valeRefs,
+      driver_name: item.driverName, vale_references: item.titleNumbers,
       amount_cents: item.amountCents,
       recipients: documents.filter(doc => doc.map_number === item.map).map(doc => ({
         code: doc.recipient_code, name: doc.recipient_name, role: doc.recipient_role,
