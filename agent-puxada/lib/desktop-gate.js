@@ -20,7 +20,9 @@ function status(edge, requiredMs) {
 }
 
 function requiresIdleDesktop(routineCode) {
-  return String(routineCode || "") !== "PCF_PRINT";
+  // PCF_GENERATE only downloads already-stored files, creates PDFs/HTML and
+  // uploads the results. It does not touch the Promax desktop.
+  return !["PCF_PRINT", "PCF_GENERATE"].includes(String(routineCode || ""));
 }
 
 module.exports = { status, requiresIdleDesktop };
