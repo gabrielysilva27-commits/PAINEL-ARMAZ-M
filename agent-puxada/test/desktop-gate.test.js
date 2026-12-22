@@ -39,8 +39,10 @@ test("desktop gate fails closed when native checks throw", () => {
 });
 
 
-test("PCF_PRINT is background work and does not require an idle desktop", () => {
+test("PCF_PRINT and PCF_GENERATE are background-safe tasks", () => {
   assert.equal(desktopGate.requiresIdleDesktop("PCF_PRINT"), false);
-  assert.equal(desktopGate.requiresIdleDesktop("PCF_GENERATE"), true);
+  assert.equal(desktopGate.requiresIdleDesktop("PCF_GENERATE"), false);
   assert.equal(desktopGate.requiresIdleDesktop("03.05.26"), true);
+  assert.equal(desktopGate.requiresIdleDesktop("03.11.29"), true);
+  assert.equal(desktopGate.requiresIdleDesktop("03.03.22"), true);
 });
