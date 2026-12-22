@@ -1,8 +1,8 @@
 {
   "name": "agente-logistica-promax",
-  "version": "3.2.301",
+  "version": "3.2.302",
   "private": true,
-  "description": "Agente local autoatualizável do Painel Armazém, com geração PCF em segundo plano por NUMERO TITULO e extrações Promax protegidas pela trava de desktop.",
+  "description": "Agente local autoatualizável do Painel Armazém, com leitura de Nr Titulo 1–10 no relatório 03.05.26 e geração PCF em segundo plano.",
   "main": "agent.js",
   "scripts": {
     "start": "node agent.js",
