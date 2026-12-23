@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { preparePcfDocuments, readVales, moneyBR, buildSumatraPrintArgs, extractPromaxPages, buildDuplexPrintPages, buildPrintPreviewHtml, makePdf } = require("../lib/vales-pcf");
+const { preparePcfDocuments, readVales, readTeam, findDriverConflicts, moneyBR, buildSumatraPrintArgs, extractPromaxPages, buildDuplexPrintPages, buildPrintPreviewHtml, makePdf } = require("../lib/vales-pcf");
 
 const vales = [
   "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;NUMERO TITULO;Vale",
@@ -29,6 +29,51 @@ const prestacao = [
   "Conteudo do mapa 531036 - vasilhame e resumo financeiro"
 ].join("\r\n");
 
+
+function testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource() {
+  const mismatchedTeam = team.replace(
+    "531036;RJM5A09;1808;Wellington Coutinho TEXEIRA;;;;",
+    "531036;RJM5A09;9999;MOTORISTA DA ESCALA;;;;"
+  );
+  const buffers = {
+    vales: Buffer.from(vales, "latin1"),
+    team: Buffer.from(mismatchedTeam, "latin1"),
+    prestacao: Buffer.from(prestacao, "latin1")
+  };
+  const conflicts = findDriverConflicts({ report_date: "2026-12-18" }, buffers);
+  assert.equal(conflicts.length, 1);
+  assert.equal(conflicts[0].map_number, "531036");
+  assert.equal(conflicts[0].vales_driver.code, "1808");
+  assert.equal(conflicts[0].team_driver.code, "9999");
+  assert.equal(conflicts[0].vales_driver.name, "Wellington Coutinho TEXEIRA");
+  assert.equal(conflicts[0].team_driver.name, "MOTORISTA DA ESCALA");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pcf-driver-choice-"));
+  try {
+    assert.throws(() => preparePcfDocuments({ report_date: "2026-12-18" }, buffers, temp), /motoristas divergentes|escolha/i);
+
+    const fromVales = preparePcfDocuments({
+      report_date: "2026-12-18",
+      driver_overrides: [{ map_number: "531036", source: "vales" }]
+    }, buffers, temp);
+    const valeDoc = fromVales.documents.find(item => item.map_number === "531036");
+    assert.equal(valeDoc.driver_code, "1808");
+    assert.equal(valeDoc.driver_name, "Wellington Coutinho TEXEIRA");
+    assert.equal(valeDoc.driver_source, "03.05.26");
+    assert.equal(valeDoc.recipient_code, "1808");
+
+    const fromTeam = preparePcfDocuments({
+      report_date: "2026-12-18",
+      driver_overrides: [{ map_number: "531036", source: "team" }]
+    }, buffers, temp);
+    const teamDoc = fromTeam.documents.find(item => item.map_number === "531036");
+    assert.equal(teamDoc.driver_code, "9999");
+    assert.equal(teamDoc.driver_name, "MOTORISTA DA ESCALA");
+    assert.equal(teamDoc.driver_source, "03.11.29");
+    assert.equal(teamDoc.recipient_code, "9999");
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
 
 function testDuplicatePagesAreRemovedWithoutDroppingContinuations() {
   const report = [
@@ -253,6 +298,7 @@ function run() {
 try {
   testDuplicatePagesAreRemovedWithoutDroppingContinuations();
   testOddPageRecipientGetsBlankBackside();
+  testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource();
   run();
 }
 catch (error) {

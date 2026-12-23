@@ -291,9 +291,28 @@ async function main() {
           controlTowerApi.downloadSigned(sources.team.signed_url),
           controlTowerApi.downloadSigned(sources.prestacao.signed_url)
         ]);
-        const generated = valesPcf.preparePcfDocuments(input, {
+        const sourceBuffers = {
           vales:downloaded[0], team:downloaded[1], prestacao:downloaded[2]
-        }, ROOT);
+        };
+        const driverConflicts = valesPcf.findDriverConflicts(input, sourceBuffers);
+        const driverOverrides = Array.isArray(input.driver_overrides) ? input.driver_overrides : [];
+        if (driverConflicts.length && driverOverrides.length !== driverConflicts.length) {
+          const maps = driverConflicts.map(item => item.map_number).join(", ");
+          const message = "Existem divergências de motorista nos mapas " + maps +
+            ". Confira os nomes e escolha qual relatório deve prevalecer para cada mapa.";
+          await controlTowerApi.fail({
+            job_id:jobId,
+            error:message,
+            output:{
+              stage:"awaiting-driver-resolution",
+              needs_driver_resolution:true,
+              driver_conflicts:driverConflicts
+            }
+          });
+          log("Control Tower: " + message + " Nenhum PCF foi gerado ou enviado à impressora.");
+          return;
+        }
+        const generated = valesPcf.preparePcfDocuments(input, sourceBuffers, ROOT);
         await controlTowerApi.heartbeat({
           job_id:jobId,
           progress:{
@@ -325,6 +344,7 @@ async function main() {
             plate:document.plate,
             driver_code:document.driver_code,
             driver_name:document.driver_name,
+            driver_source:document.driver_source,
             recipient_code:document.recipient_code,
             recipient_name:document.recipient_name,
             recipient_role:document.recipient_role,

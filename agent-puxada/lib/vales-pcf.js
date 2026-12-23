@@ -179,6 +179,28 @@ function readTeam(buffer) {
   }
   return team;
 }
+function findDriverConflicts(input, buffers) {
+  const vales = readVales(buffers.vales);
+  const team = readTeam(buffers.team);
+  const conflicts = [];
+  for (const vale of vales) {
+    const crew = team.get(vale.map);
+    if (!crew) continue;
+    // Divergência de placa continua sendo um bloqueio próprio, sem escolha de motorista.
+    if (crew.plate && crew.plate !== vale.plate) continue;
+    if (crew.driverCode && vale.driverCode && crew.driverCode !== vale.driverCode) {
+      conflicts.push({
+        map_number: vale.map,
+        plate: vale.plate,
+        amount_cents: vale.amountCents,
+        vale_references: vale.titleNumbers,
+        vales_driver: { code: vale.driverCode, name: vale.driverName },
+        team_driver: { code: crew.driverCode, name: crew.driverName }
+      });
+    }
+  }
+  return conflicts;
+}
 
 function extractPromaxPages(buffer) {
   const text = decodeWindows1252(buffer).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
@@ -392,11 +414,33 @@ function preparePcfDocuments(input, buffers, rootDir) {
   for (const item of customizations) {
     const map = digits(item && item.map_number);
     const recipients = item && Array.isArray(item.recipients) ? item.recipients : [];
-    if (!/^\\d{6}$/.test(map) || !selectedMaps.has(map) || customizationsByMap.has(map) ||
+    if (!/^\d{6}$/.test(map) || !selectedMaps.has(map) || customizationsByMap.has(map) ||
         recipients.length < 1 || recipients.length > 2) {
       throw new Error("Personalização de mapa inválida. Informe um ou dois ajudantes por mapa.");
     }
     customizationsByMap.set(map, recipients);
+  }
+
+  const driverConflicts = findDriverConflicts(input, buffers);
+  const conflictByMap = new Map(driverConflicts.map(item => [item.map_number, item]));
+  const driverOverrides = Array.isArray(input.driver_overrides) ? input.driver_overrides : [];
+  if (driverOverrides.length !== driverConflicts.length) {
+    throw new Error(driverConflicts.length
+      ? "Há mapas com motoristas divergentes. Selecione qual relatório prevalecerá em todos os mapas antes de gerar os PCFs."
+      : "A seleção de motoristas contém opções que não correspondem a divergências existentes.");
+  }
+  const driverOverridesByMap = new Map();
+  for (const item of driverOverrides) {
+    const map = digits(item && item.map_number);
+    const source = String(item && item.source || "");
+    if (!/^\d{6}$/.test(map) || !conflictByMap.has(map) ||
+        !["vales", "team"].includes(source) || driverOverridesByMap.has(map)) {
+      throw new Error("Seleção de motorista inválida. Escolha 03.05.26 ou 03.11.29 para cada mapa divergente.");
+    }
+    driverOverridesByMap.set(map, source);
+  }
+  if (driverOverridesByMap.size !== driverConflicts.length) {
+    throw new Error("Todos os mapas divergentes precisam de uma escolha explícita.");
   }
 
   for (const vale of vales) {
@@ -405,11 +449,19 @@ function preparePcfDocuments(input, buffers, rootDir) {
     if (crew.plate && crew.plate !== vale.plate) {
       throw new Error("Mapa " + vale.map + ": placa divergente entre 03.05.26 (" + vale.plate + ") e 03.11.29 (" + crew.plate + ").");
     }
-    if (crew.driverCode && crew.driverCode !== vale.driverCode) {
-      throw new Error("Mapa " + vale.map + ": motorista divergente entre 03.05.26 e 03.11.29.");
+    const driverOverride = driverOverridesByMap.get(vale.map);
+    const hasDriverConflict = conflictByMap.has(vale.map);
+    if (hasDriverConflict && !driverOverride) {
+      throw new Error("Mapa " + vale.map + ": escolha se prevalece o motorista do 03.05.26 ou da Escala 03.11.29.");
     }
-    if (!crew.driverCode || !crew.driverName) {
-      throw new Error("Mapa " + vale.map + ": motorista não identificado na Escala 03.11.29.");
+    if (!hasDriverConflict && driverOverride) {
+      throw new Error("Mapa " + vale.map + ": foi enviada uma escolha de motorista sem divergência correspondente.");
+    }
+    const effectiveDriver = driverOverride === "vales"
+      ? { code: vale.driverCode, name: vale.driverName, source: "03.05.26" }
+      : { code: crew.driverCode, name: crew.driverName, source: "03.11.29" };
+    if (!effectiveDriver.code || !effectiveDriver.name) {
+      throw new Error("Mapa " + vale.map + ": o motorista escolhido não está identificado no relatório correspondente.");
     }
     const sourcePages = pages.get(vale.map);
     if (!sourcePages?.length) {
@@ -423,7 +475,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
       // O motorista só é recebedor quando a escala não lista ajudantes.
       const eligible = crew.helpers.length
         ? crew.helpers
-        : [{ code: crew.driverCode, name: crew.driverName, role: "Motorista" }];
+        : [{ code: effectiveDriver.code, name: effectiveDriver.name, role: "Motorista" }];
       const seenRecipients = new Set();
       receivers = customization.map(item => {
         const code = digits(item.code);
@@ -455,7 +507,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
     } else if (crew.helpers.length === 1) {
       receivers = [{ ...crew.helpers[0], amountCents: vale.amountCents, role: "Ajudante" }];
     } else {
-      receivers = [{ code: crew.driverCode, name: crew.driverName, amountCents: vale.amountCents, role: "Motorista" }];
+      receivers = [{ code: effectiveDriver.code, name: effectiveDriver.name, amountCents: vale.amountCents, role: "Motorista" }];
     }
 
     for (const receiver of receivers) {
@@ -468,8 +520,9 @@ function preparePcfDocuments(input, buffers, rootDir) {
         map_number: vale.map,
         vale_references: vale.titleNumbers,
         plate: vale.plate,
-        driver_code: crew.driverCode,
-        driver_name: crew.driverName,
+        driver_code: effectiveDriver.code,
+        driver_name: effectiveDriver.name,
+        driver_source: effectiveDriver.source,
         recipient_code: receiver.code,
         recipient_name: receiver.name,
         recipient_role: receiver.role,
@@ -525,8 +578,11 @@ function preparePcfDocuments(input, buffers, rootDir) {
       duplex_mode: "long-edge"
     },
     maps: vales.map(item => ({
-      map_number: item.map, plate: item.plate, driver_code: item.driverCode,
-      driver_name: item.driverName, vale_references: item.titleNumbers,
+      map_number: item.map, plate: item.plate,
+      driver_code: (driverOverridesByMap.get(item.map) === "vales" ? item.driverCode : team.get(item.map).driverCode),
+      driver_name: (driverOverridesByMap.get(item.map) === "vales" ? item.driverName : team.get(item.map).driverName),
+      driver_source: (driverOverridesByMap.get(item.map) === "vales" ? "03.05.26" : "03.11.29"),
+      vale_references: item.titleNumbers,
       amount_cents: item.amountCents,
       recipients: documents.filter(doc => doc.map_number === item.map).map(doc => ({
         code: doc.recipient_code, name: doc.recipient_name, role: doc.recipient_role,
@@ -618,6 +674,7 @@ module.exports = {
   buildSumatraPrintArgs,
   readVales,
   readTeam,
+  findDriverConflicts,
   buildPrintPreviewHtml,
   buildDuplexPrintPages,
   makePdf,
