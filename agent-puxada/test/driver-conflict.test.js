@@ -51,7 +51,13 @@ function generate(choice) {
   }
 }
 
-assert.throws(() => generate(null), /motoristas divergentes|escolha/i);
+const defaultResult = generate(null);
+const defaultDoc = defaultResult.documents.find(item => item.map_number === "531036");
+assert.ok(defaultDoc);
+assert.equal(defaultDoc.driver_code, "1808");
+assert.equal(defaultDoc.driver_name, "Wellington Coutinho TEXEIRA");
+assert.equal(defaultDoc.driver_source, "03.05.26");
+
 assert.throws(() => generate("invalid"), /Seleção de motorista inválida/i);
 
 const valesResult = generate("vales");
@@ -70,4 +76,4 @@ assert.equal(teamDoc.driver_name, "MOTORISTA DA ESCALA");
 assert.equal(teamDoc.driver_source, "03.11.29");
 assert.equal(teamDoc.recipient_code, "9999");
 
-process.stdout.write("PCF driver conflict resolution: OK\n");
+process.stdout.write("PCF driver conflict resolution with default Vales preference: OK\n");

@@ -295,11 +295,15 @@ async function main() {
           vales:downloaded[0], team:downloaded[1], prestacao:downloaded[2]
         };
         const driverConflicts = valesPcf.findDriverConflicts(input, sourceBuffers);
-        const driverOverrides = Array.isArray(input.driver_overrides) ? input.driver_overrides : [];
+        const requestedDriverOverrides = Array.isArray(input.driver_overrides) ? input.driver_overrides : [];
+        // Regra operacional permanente: sem escolha manual explícita, divergências
+        // entre 03.05.26 e 03.11.29 usam o motorista do relatório de Vales.
+        const driverOverrides = driverConflicts.length && requestedDriverOverrides.length === 0
+          ? driverConflicts.map(item => ({ map_number:item.map_number, source:"vales" }))
+          : requestedDriverOverrides;
         if (driverConflicts.length && driverOverrides.length !== driverConflicts.length) {
           const maps = driverConflicts.map(item => item.map_number).join(", ");
-          const message = "Existem divergências de motorista nos mapas " + maps +
-            ". Confira os nomes e escolha qual relatório deve prevalecer para cada mapa.";
+          const message = "A seleção explícita de motoristas está incompleta para os mapas " + maps + ".";
           await controlTowerApi.fail({
             job_id:jobId,
             error:message,
@@ -312,7 +316,13 @@ async function main() {
           log("Control Tower: " + message + " Nenhum PCF foi gerado ou enviado à impressora.");
           return;
         }
-        const generated = valesPcf.preparePcfDocuments(input, sourceBuffers, ROOT);
+        const generationInput = { ...input, driver_overrides:driverOverrides };
+        if (driverConflicts.length && requestedDriverOverrides.length === 0) {
+          generationInput.driver_policy = "prefer-03.05.26-vales";
+          log("Control Tower: " + driverConflicts.length + " divergência(s) de motorista resolvida(s) automaticamente pelo 03.05.26 (Vales): " +
+            driverConflicts.map(item => item.map_number).join(", ") + ".");
+        }
+        const generated = valesPcf.preparePcfDocuments(generationInput, sourceBuffers, ROOT);
         await controlTowerApi.heartbeat({
           job_id:jobId,
           progress:{

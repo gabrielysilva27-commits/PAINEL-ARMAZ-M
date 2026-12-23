@@ -423,7 +423,11 @@ function preparePcfDocuments(input, buffers, rootDir) {
 
   const driverConflicts = findDriverConflicts(input, buffers);
   const conflictByMap = new Map(driverConflicts.map(item => [item.map_number, item]));
-  const driverOverrides = Array.isArray(input.driver_overrides) ? input.driver_overrides : [];
+  const requestedDriverOverrides = Array.isArray(input.driver_overrides) ? input.driver_overrides : [];
+  // Na ausência de escolha explícita, aplica a política operacional: prevalece 03.05.26.
+  const driverOverrides = driverConflicts.length && requestedDriverOverrides.length === 0
+    ? driverConflicts.map(item => ({ map_number:item.map_number, source:"vales" }))
+    : requestedDriverOverrides;
   if (driverOverrides.length !== driverConflicts.length) {
     throw new Error(driverConflicts.length
       ? "Há mapas com motoristas divergentes. Selecione qual relatório prevalecerá em todos os mapas antes de gerar os PCFs."
