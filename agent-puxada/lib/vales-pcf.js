@@ -475,7 +475,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
       // O motorista só é recebedor quando a escala não lista ajudantes.
       const eligible = crew.helpers.length
         ? crew.helpers
-        : [{ code: crew.driverCode, name: crew.driverName, role: "Motorista" }];
+        : [{ code: effectiveDriver.code, name: effectiveDriver.name, role: "Motorista" }];
       const seenRecipients = new Set();
       receivers = customization.map(item => {
         const code = digits(item.code);
