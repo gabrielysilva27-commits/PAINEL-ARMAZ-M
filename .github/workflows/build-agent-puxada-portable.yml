@@ -32,6 +32,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Test PCF driver conflict resolution
+        run: node agent-puxada/test/vales-pcf.test.js
+
       - name: Download IE Driver for Edge IE mode
         shell: pwsh
         run: |
