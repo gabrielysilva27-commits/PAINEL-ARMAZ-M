@@ -193,3 +193,11 @@ A tarefa só é executada quando o desktop está desbloqueado e inativo pelo per
 - Quando o Promax não expõe um checkbox pela árvore UIA/MSAA, o agente lê o interior da caixa por pixels locais, identifica o marcador de seleção, e só clica se o estado estiver diferente do desejado.
 - Após o clique, confirma o estado visual; registra contagem de pixels, amostras válidas e coordenadas em caso de divergência.
 - Mantém a ordem de execução: preferências → mapa/caixa → data → verificação integral → Visualizar.
+
+
+## Correção da versão 3.2.303 — divergência de motorista nos PCFs
+
+- Quando o motorista do mapa divergir entre o relatório 03.05.26 e a Escala 03.11.29, o agente interrompe a geração antes de produzir ou enviar qualquer PCF.
+- O painel passa a apresentar o mapa, a placa, o valor, os títulos e os dois motoristas identificados nas fontes.
+- A geração só é retomada após o usuário escolher explicitamente qual fonte prevalecerá em cada mapa divergente.
+- A escolha é registrada no histórico do fluxo e aplicada aos metadados e ao PCF; ajudantes e rateios permanecem conforme as regras existentes.
