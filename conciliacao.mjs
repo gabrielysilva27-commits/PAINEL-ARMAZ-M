@@ -6,7 +6,7 @@ const now=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo
 const status={draft:'Rascunho',open:'Em recontagem',submitted:'Devolvida ao controle',closed:'Encerrada',pending:'Pendente',counting:'Em andamento',completed:'Concluído'};
 const recountKinds={CHEIO:'Cheio',CHEIO1:'Cheio 1',CHEIO2:'Cheio 2',DEVOLUCAO:'Devolução'};
 const recountKindLabel=value=>recountKinds[value]||'Tipo não identificado';
-const filenameKind=value=>{const name=norm(value).replace(/[_-]+/g,' ');if(name.includes('devol'))return 'DEVOLUCAO';if(/cheio\\s*1/.test(name))return 'CHEIO1';if(/cheio\\s*2/.test(name))return 'CHEIO2';if(/\\bcheio\\b/.test(name))return 'CHEIO';return '';};
+export const filenameKind=value=>{const words=norm(value).replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean);if(words.includes('devolucao'))return 'DEVOLUCAO';if(words.includes('cheio')&&words.includes('1'))return 'CHEIO1';if(words.includes('cheio')&&words.includes('2'))return 'CHEIO2';if(words.includes('cheio'))return 'CHEIO';return '';};
 const sheetLabel=v=>String(v||'').replace(/^CONTAGEM\s+([12])$/i,'Cheio $1');
 const titleLabel=v=>String(v||'').replace(/Recontagem - Cheio · (?:CONTAGEM|CHEIO)\s+([12])$/i,'Recontagem · Cheio $1').replace(/ · CONTAGEM\s+([12])$/i,' · Cheio $1');
 const labels={pallets:'Palete',layers:'Lastro',boxes:'Caixa',units:'Unidade'};
