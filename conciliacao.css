@@ -25,3 +25,5 @@
  .recon .rc-toolbar-components>input,.recon .rc-toolbar-components>select{min-height:44px;font-size:16px}
 }
 @media(max-width:380px){.recon .rc-toolbar-components{grid-template-columns:minmax(0,1fr)}}
+
+.rc-kind-tag{display:inline-flex;align-items:center;border:1px solid #d9e7f5;border-radius:20px;background:#f1f7fd;color:#315f8e;padding:4px 9px;font-size:10px;font-weight:750;white-space:nowrap}
