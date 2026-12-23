@@ -1,0 +1,40 @@
+name: Teste de recontagens independentes
+
+on:
+  pull_request:
+    paths:
+      - "conciliacao.mjs"
+      - "conciliacao.css"
+      - "conciliacao-core.mjs"
+      - "supabase/functions/conciliacao-api/**"
+      - "supabase/migrations/*stock_recount_category_isolation*"
+      - "tests/conciliacao*.test.mjs"
+      - ".github/workflows/test-recount-isolation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "conciliacao.mjs"
+      - "conciliacao.css"
+      - "conciliacao-core.mjs"
+      - "supabase/functions/conciliacao-api/**"
+      - "supabase/migrations/*stock_recount_category_isolation*"
+      - "tests/conciliacao*.test.mjs"
+      - ".github/workflows/test-recount-isolation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test-recounts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test workbook parsing, filtering and API isolation
+        run: node --test tests/conciliacao.test.mjs tests/conciliacao-filter.test.mjs tests/conciliacao-api.test.mjs
