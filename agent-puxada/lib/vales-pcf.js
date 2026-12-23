@@ -414,7 +414,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
   for (const item of customizations) {
     const map = digits(item && item.map_number);
     const recipients = item && Array.isArray(item.recipients) ? item.recipients : [];
-    if (!/^\\d{6}$/.test(map) || !selectedMaps.has(map) || customizationsByMap.has(map) ||
+    if (!/^\d{6}$/.test(map) || !selectedMaps.has(map) || customizationsByMap.has(map) ||
         recipients.length < 1 || recipients.length > 2) {
       throw new Error("Personalização de mapa inválida. Informe um ou dois ajudantes por mapa.");
     }
@@ -433,7 +433,7 @@ function preparePcfDocuments(input, buffers, rootDir) {
   for (const item of driverOverrides) {
     const map = digits(item && item.map_number);
     const source = String(item && item.source || "");
-    if (!/^\\d{6}$/.test(map) || !conflictByMap.has(map) ||
+    if (!/^\d{6}$/.test(map) || !conflictByMap.has(map) ||
         !["vales", "team"].includes(source) || driverOverridesByMap.has(map)) {
       throw new Error("Seleção de motorista inválida. Escolha 03.05.26 ou 03.11.29 para cada mapa divergente.");
     }
