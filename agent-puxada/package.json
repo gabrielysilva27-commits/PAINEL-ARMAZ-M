@@ -2,7 +2,7 @@
   "name": "agente-logistica-promax",
   "version": "3.2.304",
   "private": true,
-  "description": "Agente local autoatualizável do Painel Armazém, com preferência automática pelo motorista do relatório 03.05.26 em divergências e geração PCF em segundo plano.",
+  "description": "Agente local autoatualizável do Painel Armazém. Em divergências de motorista, adota automaticamente 03.05.26 (Vales); geração PCF em segundo plano.",
   "main": "agent.js",
   "scripts": {
     "start": "node agent.js",
