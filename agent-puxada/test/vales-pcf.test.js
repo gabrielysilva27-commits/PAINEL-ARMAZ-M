@@ -157,9 +157,13 @@ function run() {
     assert.equal(fs.readFileSync(result.print_preview.pdf_path).subarray(0,8).toString("ascii"), "%PDF-1.4");
     const previewText = fs.readFileSync(result.print_preview.pdf_path, "latin1");
     assert.match(previewText, /ViewerPreferences << \/NumCopies 1 \/Duplex \/DuplexFlipLongEdge >>/);
-    assert.match(previewText, /LUCAS SOARES Pereira/);
-    assert.match(previewText, /IVAN dos Santos Araujo/);
-    assert.match(previewText, /Guilherme Chaves RAMOS/);
+    // O gerador grava strings PDF como sequências hexadecimais WinAnsi, não como texto puro.
+    const previewPdfText = [...previewText.matchAll(/<([0-9a-f]+)> Tj/gi)]
+      .map(([, hex]) => Buffer.from(hex, "hex").toString("latin1"))
+      .join("\\n");
+    assert.match(previewPdfText, /LUCAS SOARES Pereira/);
+    assert.match(previewPdfText, /IVAN dos Santos Araujo/);
+    assert.match(previewPdfText, /Guilherme Chaves RAMOS/);
     const pdfStreams = [...previewText.matchAll(/stream\n([\s\S]*?)endstream/g)];
     assert.equal(pdfStreams.length, 6);
     assert.match(pdfStreams[0][1], /\/F2/);
