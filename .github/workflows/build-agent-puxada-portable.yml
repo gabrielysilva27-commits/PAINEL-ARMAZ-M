@@ -33,7 +33,10 @@ jobs:
           node-version: "22"
 
       - name: Test PCF driver conflict resolution
-        run: node agent-puxada/test/driver-conflict.test.js
+        shell: pwsh
+        run: |
+          & node agent-puxada/test/driver-conflict.test.js
+          if ($LASTEXITCODE -ne 0) { throw "O teste de conflito de motorista falhou ($LASTEXITCODE)." }
 
       - name: Download IE Driver for Edge IE mode
         shell: pwsh
@@ -150,29 +153,37 @@ jobs:
             if (-not (Test-Path $p)) { throw "Arquivo ausente: $p" }
           }
 
-      - name: Validate JavaScript syntax
+      - name: Validate JavaScript syntax and tests
         shell: pwsh
         run: |
-          node --check agent-puxada/agent.js
-          node agent-puxada/test/desktop-gate.test.js
-          node --check agent-puxada/update-runner.js
-          node --check agent-puxada/lib/control-tower.js
-          node agent-puxada/test/control-tower.test.js
-          node --check agent-puxada/lib/update.js
-          node --check agent-puxada/lib/promax.js
-          node agent-puxada/test/powershell.test.js
-          node agent-puxada/test/windows-tools.test.js
-          node --check agent-puxada/lib/vales-pcf.js
-          node agent-puxada/test/vales-pcf.test.js
-          node agent-puxada/test/pcf-cleanup.test.js
-          node --check agent-puxada/lib/csv020501.js
-          node --check agent-puxada/lib/csv020502.js
-          node --check agent-puxada/lib/oor-sync.js
-          node agent-puxada/test/native-window-safety.test.js
-          node agent-puxada/test/session.test.js
-          node agent-puxada/test/oor020502.test.js
-          node agent-puxada/test/oor-sync.test.js
-          node agent-puxada/test/abc-monthly.test.js
+          $ErrorActionPreference = 'Stop'
+          function Invoke-Node {
+            param([Parameter(Mandatory = $true)][string[]]$NodeArgs)
+            & node @NodeArgs
+            if ($LASTEXITCODE -ne 0) {
+              throw "Node falhou ($LASTEXITCODE): node $($NodeArgs -join ' ')"
+            }
+          }
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/agent.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/desktop-gate.test.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/update-runner.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/control-tower.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/control-tower.test.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/update.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/promax.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/powershell.test.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/windows-tools.test.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/vales-pcf.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/vales-pcf.test.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/pcf-cleanup.test.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/csv020501.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/csv020502.js')
+          Invoke-Node -NodeArgs @('--check', 'agent-puxada/lib/oor-sync.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/native-window-safety.test.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/session.test.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/oor020502.test.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/oor-sync.test.js')
+          Invoke-Node -NodeArgs @('agent-puxada/test/abc-monthly.test.js')
 
       - name: Create ZIPs
         shell: pwsh
