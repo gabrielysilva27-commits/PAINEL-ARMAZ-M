@@ -174,8 +174,18 @@ function run() {
     assert.equal(pdfStreams.length, 6);
     assert.match(pdfStreams[0][1], /\/F2/);
     assert.doesNotMatch(pdfStreams[1][1], /\/F2|0\.55 w/);
-    const continuationHex = Buffer.from("Conteudo do mapa 531058 - vasilhame e resumo financeiro", "latin1").toString("hex");
-    assert.ok(pdfStreams[1][1].toLowerCase().includes(continuationHex));
+    const decodedPdfStreams = pdfStreams.map(([, stream]) =>
+      [...stream.matchAll(/<([0-9a-f]+)> Tj/gi)]
+        .map(([, hex]) => Buffer.from(hex, "hex").toString("latin1"))
+        .join("\\n")
+    );
+    const continuationPages = decodedPdfStreams.filter((_, index) => index % 2 === 1);
+    assert.ok(continuationPages.some(text => text.includes(
+      "Conteudo do mapa 531036 - vasilhame e resumo financeiro"
+    )));
+    assert.ok(continuationPages.some(text => text.includes(
+      "Conteudo do mapa 531058 - vasilhame e resumo financeiro"
+    )));
     const html = fs.readFileSync(result.print_preview.html_path, "utf8");
     assert.match(html, /window\.print\(\)/);
     assert.match(html, /<title>VALES - 18\/12\/2026<\/title>/);
