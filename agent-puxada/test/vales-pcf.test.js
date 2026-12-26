@@ -30,7 +30,7 @@ const prestacao = [
 ].join("\r\n");
 
 
-function testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource() {
+function testDriverConflictDefaultsToValesAndAllowsExplicitTeamChoice() {
   const mismatchedTeam = team.replace(
     "531036;RJM5A09;1808;Wellington Coutinho TEXEIRA;;;;",
     "531036;RJM5A09;9999;MOTORISTA DA ESCALA;;;;"
@@ -47,25 +47,30 @@ function testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource() {
   assert.equal(conflicts[0].team_driver.code, "9999");
   assert.equal(conflicts[0].vales_driver.name, "Wellington Coutinho TEXEIRA");
   assert.equal(conflicts[0].team_driver.name, "MOTORISTA DA ESCALA");
+
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pcf-driver-choice-"));
   try {
-    assert.throws(() => preparePcfDocuments({ report_date: "2026-12-18" }, buffers, temp), /motoristas divergentes|escolha/i);
+    // Política operacional: sem override, prevalece o motorista do 03.05.26.
+    const defaultResult = preparePcfDocuments(
+      { report_date: "2026-12-18" }, buffers, temp
+    );
+    const defaultDoc = defaultResult.documents.find(item => item.map_number === "531036");
+    assert.ok(defaultDoc);
+    assert.equal(defaultDoc.driver_code, "1808");
+    assert.equal(defaultDoc.driver_name, "Wellington Coutinho TEXEIRA");
+    assert.equal(defaultDoc.driver_source, "03.05.26");
 
-    const fromVales = preparePcfDocuments({
+    assert.throws(() => preparePcfDocuments({
       report_date: "2026-12-18",
-      driver_overrides: [{ map_number: "531036", source: "vales" }]
-    }, buffers, temp);
-    const valeDoc = fromVales.documents.find(item => item.map_number === "531036");
-    assert.equal(valeDoc.driver_code, "1808");
-    assert.equal(valeDoc.driver_name, "Wellington Coutinho TEXEIRA");
-    assert.equal(valeDoc.driver_source, "03.05.26");
-    assert.equal(valeDoc.recipient_code, "1808");
+      driver_overrides: [{ map_number: "531036", source: "invalid" }]
+    }, buffers, temp), /Seleção de motorista inválida/i);
 
     const fromTeam = preparePcfDocuments({
       report_date: "2026-12-18",
       driver_overrides: [{ map_number: "531036", source: "team" }]
     }, buffers, temp);
     const teamDoc = fromTeam.documents.find(item => item.map_number === "531036");
+    assert.ok(teamDoc);
     assert.equal(teamDoc.driver_code, "9999");
     assert.equal(teamDoc.driver_name, "MOTORISTA DA ESCALA");
     assert.equal(teamDoc.driver_source, "03.11.29");
@@ -74,7 +79,6 @@ function testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource() {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 }
-
 function testDuplicatePagesAreRemovedWithoutDroppingContinuations() {
   const report = [
     "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.058 de 19/12/2026 21/12/2026 Pag. 19",
@@ -298,7 +302,7 @@ function run() {
 try {
   testDuplicatePagesAreRemovedWithoutDroppingContinuations();
   testOddPageRecipientGetsBlankBackside();
-  testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource();
+  testDriverConflictDefaultsToValesAndAllowsExplicitTeamChoice();
   run();
 }
 catch (error) {
