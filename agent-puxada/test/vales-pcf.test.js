@@ -161,9 +161,15 @@ function run() {
     const previewPdfText = [...previewText.matchAll(/<([0-9a-f]+)> Tj/gi)]
       .map(([, hex]) => Buffer.from(hex, "hex").toString("latin1"))
       .join("\\n");
-    assert.match(previewPdfText, /LUCAS SOARES Pereira/);
+    // O mapa 531058 é dividido entre os dois ajudantes; o 531036, sem ajudantes,
+    // gera o PCF para o motorista. Confere os destinatários efetivos do desmembramento.
+    assert.deepEqual(result.documents.map(item => item.recipient_name).sort(), [
+      "Guilherme Chaves RAMOS", "IVAN dos Santos Araujo", "Wellington Coutinho TEXEIRA"
+    ].sort());
+    assert.match(previewPdfText, /Wellington Coutinho TEXEIRA/);
     assert.match(previewPdfText, /IVAN dos Santos Araujo/);
     assert.match(previewPdfText, /Guilherme Chaves RAMOS/);
+    assert.doesNotMatch(previewPdfText, /LUCAS SOARES Pereira/);
     const pdfStreams = [...previewText.matchAll(/stream\n([\s\S]*?)endstream/g)];
     assert.equal(pdfStreams.length, 6);
     assert.match(pdfStreams[0][1], /\/F2/);
@@ -173,9 +179,10 @@ function run() {
     const html = fs.readFileSync(result.print_preview.html_path, "utf8");
     assert.match(html, /window\.print\(\)/);
     assert.match(html, /<title>VALES - 18\/12\/2026<\/title>/);
-    assert.match(html, /LUCAS SOARES Pereira/);
+    assert.match(html, /Wellington Coutinho TEXEIRA/);
     assert.match(html, /IVAN dos Santos Araujo/);
     assert.match(html, /Guilherme Chaves RAMOS/);
+    assert.doesNotMatch(html, /LUCAS SOARES Pereira/);
     assert.equal((html.match(/class="page"/g) || []).length, 6);
     // Há três recebedores: a identificação deve aparecer só nas três frentes.
     assert.equal((html.match(/<header>/g) || []).length, 3);
