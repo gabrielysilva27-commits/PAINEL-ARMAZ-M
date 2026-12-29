@@ -35,7 +35,7 @@ jobs:
         with:
           node-version: "22"
       - name: Verify Portal and CONTROL TOWER code paths
-        run: node --test tests/bo-atomic-edit.test.mjs
+        run: node --test tests/bo-atomic-edit.test.mjs tests/painel-asset-worker.test.mjs
 
   postgres-integration:
     runs-on: ubuntu-latest
