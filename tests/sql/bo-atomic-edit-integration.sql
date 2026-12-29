@@ -38,7 +38,7 @@ CREATE FUNCTION public.test_assert(ok boolean, message text) RETURNS void LANGUA
 BEGIN IF NOT coalesce(ok,false) THEN RAISE EXCEPTION 'ASSERTION FAILED: %',message; END IF; END $$;
 
 DO $$
-DECLARE result jsonb; got record; old_event_count bigint;
+DECLARE result jsonb; got record; old_event_count bigint; blocked boolean := false;
 BEGIN
   -- 1. Normal Portal edit: header, lines and source-sync triggers commit together.
   result:=public.bo_update_occurrence_atomic(
@@ -84,18 +84,16 @@ BEGIN
   -- 4. Pending grouped-confrontation guard must still block the edit.
   INSERT INTO public.bo_confront_lists(id,status) VALUES ('10000000-0000-0000-0000-000000000001','pending');
   INSERT INTO public.bo_confront_list_sources(list_id,source_id) VALUES ('10000000-0000-0000-0000-000000000001',100);
-  DECLARE blocked boolean := false;
+  blocked := false;
   BEGIN
-    BEGIN
-      PERFORM public.bo_update_occurrence_atomic(
+    PERFORM public.bo_update_occurrence_atomic(
         100,'00000000-0000-0000-0000-000000000001',2,'pending',
         '{"occurrence_date":"2026-12-29","occurrence_time":"10:00","shift":"B","movement_type":"Entrada","location":"Picking","subject_type":"Funcionário","employee_name":"Blocked","employee_function":"Conferente","reason":"Falta","responsibility":"Conferente"}',
         '[{"line_no":1,"sku_code":"BLOCKED","sku_name":"Blocked","total_qty":2}]'
-      );
-    EXCEPTION WHEN raise_exception THEN blocked := true;
-    END;
-    PERFORM public.test_assert(blocked,'Portal pending grouped-confrontation guard rejected edit');
+    );
+  EXCEPTION WHEN raise_exception THEN blocked := true;
   END;
+  PERFORM public.test_assert(blocked,'Portal pending grouped-confrontation guard rejected edit');
   PERFORM public.test_assert((SELECT revision=2 AND comments='edição confirmada' FROM public.bo_occurrences WHERE id=100),'Portal grouped guard preserved current row');
 
   -- 5. Returned rows may be edited and must return to pending, clearing validation metadata.
@@ -136,7 +134,7 @@ BEGIN
 END $$;
 
 DO $$
-DECLARE result jsonb; got record;
+DECLARE result jsonb; got record; blocked boolean := false;
 BEGIN
   result:=public.ct_ops_bo_update_occurrence_atomic(
     200,'00000000-0000-0000-0000-000000000001',1,'pending',
@@ -174,18 +172,16 @@ BEGIN
 
   INSERT INTO public.ct_ops_bo_confront_lists(id,status) VALUES ('20000000-0000-0000-0000-000000000001','pending');
   INSERT INTO public.ct_ops_bo_confront_list_sources(list_id,source_id) VALUES ('20000000-0000-0000-0000-000000000001',200);
-  DECLARE blocked boolean := false;
+  blocked := false;
   BEGIN
-    BEGIN
-      PERFORM public.ct_ops_bo_update_occurrence_atomic(
+    PERFORM public.ct_ops_bo_update_occurrence_atomic(
         200,'00000000-0000-0000-0000-000000000001',2,'pending',
         '{"occurrence_date":"2026-12-29","occurrence_time":"10:00","shift":"B","movement_type":"Entrada","location":"Picking","subject_type":"Funcionário","employee_name":"Blocked","employee_function":"Conferente","reason":"Falta","responsibility":"Conferente"}',
         '[{"line_no":1,"sku_code":"BLOCKED","sku_name":"Blocked","total_qty":2}]'
-      );
-    EXCEPTION WHEN raise_exception THEN blocked := true;
-    END;
-    PERFORM public.test_assert(blocked,'CT pending grouped-confrontation guard rejected edit');
+    );
+  EXCEPTION WHEN raise_exception THEN blocked := true;
   END;
+  PERFORM public.test_assert(blocked,'CT pending grouped-confrontation guard rejected edit');
   PERFORM public.test_assert((SELECT revision=2 AND comments='edição confirmada CT' FROM public.ct_ops_bo_occurrences WHERE id=200),'CT grouped guard preserved current row');
 
   result:=public.ct_ops_bo_update_occurrence_atomic(
