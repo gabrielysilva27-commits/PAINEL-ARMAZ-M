@@ -86,3 +86,15 @@ jobs:
           body="$(curl --fail --silent --show-error --max-time 15 https://control-tower.gabrielysilva27.workers.dev/health)"
           printf '%s' "$body" | grep -q '"ok":true'
           printf '%s\n' "$body"
+
+  cloudflare-asset-preview:
+    runs-on: ubuntu-latest
+    env:
+      PAINEL_ASSET_PREVIEW_URL: https://9a99e1ef-painel-armaz-m.gabrielysilva27.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify Portal app JS and existing static assets on isolated preview
+        run: node --test tests/painel-asset-worker-preview.test.mjs
