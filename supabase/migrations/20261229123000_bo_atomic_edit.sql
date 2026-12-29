@@ -22,7 +22,7 @@ declare
 begin
   if p_id is null or p_editor_id is null
      or p_expected_revision is null or p_expected_revision < 1
-     or p_expected_status not in ('pending','returned')
+     or p_expected_status is null or p_expected_status not in ('pending','returned')
      or jsonb_typeof(p_header) is distinct from 'object'
      or jsonb_typeof(p_items) is distinct from 'array' then
     raise exception 'Parâmetros de edição inválidos.' using errcode='22023';
