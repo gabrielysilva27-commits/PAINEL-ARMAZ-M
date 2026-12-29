@@ -2,7 +2,15 @@
   const API='https://wzawtpadchtnvtclyghm.supabase.co/functions/v1/stock-api';
   const SAMPLE=['11191','9084','9071','12948','37144','18341','31207','18267','7977','7703'];
   const U={data:null,month:null,codes:[...SAMPLE],area:'Regulador',stockArea:'',stockQuery:'',busy:false};
-  let core=null;
+  let core=null,corePromise=null;
+  function ensureCore(){
+    if(core)return Promise.resolve(core);
+    if(!corePromise)corePromise=import('./stock-core.js?v=20260916-2').then(module=>{core=module;return core;}).catch(error=>{corePromise=null;throw error;});
+    return corePromise;
+  }
+  function ensureStyles(){
+    if(!$('stockEnhancementCss')){const l=document.createElement('link');l.id='stockEnhancementCss';l.rel='stylesheet';l.href='stock-enhancements.css?v=20260917-5';document.head.appendChild(l);}
+  }
   const $=id=>document.getElementById(id);
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -58,6 +66,7 @@
   }
   async function renderReplenishment(force=false){
     const view=$('replenishmentView'); if(!view||view.classList.contains('hidden')||U.busy)return;
+     await ensureCore();ensureStyles();
     U.busy=true;
     try{
       await load(force);
@@ -116,6 +125,7 @@
   }
   async function renderStock(force=false){
     const view=$('stockBaseView'); if(!view||view.classList.contains('hidden')||U.busy)return;
+     ensureStyles();
     U.busy=true;
     try{
       const preserved=view.querySelector('.stock-actions'); if(preserved)preserved.remove();
@@ -149,10 +159,8 @@
     document.querySelector('[data-view="stock-base"]')?.addEventListener('click',()=>setTimeout(()=>renderStock(false),0));
     return true;
   }
-  async function boot(){
+  function boot(){
     if(!window.state||!window.__stockModule||!$('replenishmentView')||!$('stockBaseView'))return setTimeout(boot,120);
-    core=await import('./stock-core.js?v=20260916-2');
-    if(!$('stockEnhancementCss')){const l=document.createElement('link');l.id='stockEnhancementCss';l.rel='stylesheet';l.href='stock-enhancements.css?v=20260917-5';document.head.appendChild(l);}
     wireObservers();
     if(!$('stockBaseView').classList.contains('hidden'))renderStock(true);
     window.__stockEnhancements={renderStock};
