@@ -14,7 +14,7 @@ run_pair() {
   local first_pid=$!
   # The first transaction reaches its BEFORE UPDATE trigger while holding FOR UPDATE.
   sleep 0.35
-  (set +e; { printf '\\set VERBOSITY verbose\\n%s\\n' "$sql_second"; } | psql -X -v ON_ERROR_STOP=1 >"$second_log" 2>&1; code=$?; echo "$code" >"$second_code"; exit 0) &
+  (set +e; { printf '\\set VERBOSITY verbose\n%s\n' "$sql_second"; } | psql -X -v ON_ERROR_STOP=1 >"$second_log" 2>&1; code=$?; echo "$code" >"$second_code"; exit 0) &
   local second_pid=$!
   wait "$first_pid" || true
   wait "$second_pid" || true
@@ -43,5 +43,5 @@ ct_second="select public.ct_ops_bo_update_occurrence_atomic(290,'00000000-0000-0
 run_pair "portal-bo" "$portal_first" "$portal_second"
 run_pair "ct-bo" "$ct_first" "$ct_second"
 
-psql -X -v ON_ERROR_STOP=1 -c "DO \\$\\$ BEGIN IF NOT EXISTS (SELECT 1 FROM public.bo_occurrences o JOIN public.bo_occurrence_items i ON i.occurrence_id=o.id WHERE o.id=190 AND o.revision=2 AND i.sku_code='FIRST190') THEN RAISE EXCEPTION 'Portal concurrency final state mismatch'; END IF; END \\$\\$;" >/dev/null
+psql -X -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM public.bo_occurrences o JOIN public.bo_occurrence_items i ON i.occurrence_id=o.id WHERE o.id=190 AND o.revision=2 AND i.sku_code='FIRST190') THEN RAISE EXCEPTION 'Portal concurrency final state mismatch'; END IF; END \$\$;" >/dev/null
 psql -X -v ON_ERROR_STOP=1 -c "DO \\$\\$ BEGIN IF NOT EXISTS (SELECT 1 FROM public.ct_ops_bo_occurrences o JOIN public.ct_ops_bo_occurrence_items i ON i.occurrence_id=o.id WHERE o.id=290 AND o.revision=2 AND i.sku_code='FIRST290') THEN RAISE EXCEPTION 'CT concurrency final state mismatch'; END IF; END \\$\\$;" >/dev/null
