@@ -10,11 +10,11 @@ run_pair() {
   local first_code="/tmp/${label}-first.exit"
   local second_code="/tmp/${label}-second.exit"
 
-  (psql -X -v ON_ERROR_STOP=1 -c "$sql_first" >"$first_log" 2>&1; echo $? >"$first_code") &
+  (set +e; psql -X -v ON_ERROR_STOP=1 -c "$sql_first" >"$first_log" 2>&1; code=$?; echo "$code" >"$first_code"; exit 0) &
   local first_pid=$!
   # The first transaction reaches its BEFORE UPDATE trigger while holding FOR UPDATE.
   sleep 0.35
-  (psql -X -v ON_ERROR_STOP=1 -c "$sql_second" >"$second_log" 2>&1; echo $? >"$second_code") &
+  (set +e; { printf '\\set VERBOSITY verbose\\n%s\\n' "$sql_second"; } | psql -X -v ON_ERROR_STOP=1 >"$second_log" 2>&1; code=$?; echo "$code" >"$second_code"; exit 0) &
   local second_pid=$!
   wait "$first_pid" || true
   wait "$second_pid" || true
