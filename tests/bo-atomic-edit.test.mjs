@@ -55,3 +55,11 @@ test('CONTROL TOWER database function has row lock, revision guard, and service-
   assert.match(ctSql, /revoke all on function/i);
   assert.match(ctSql, /grant execute .*to service_role/is);
 });
+
+test('Portal deployment keeps the active shadow-sync and request-limit protections', () => {
+  assert.match(api, /import 'jsr:@supabase\/functions-js\/edge-runtime\.d\.ts';/);
+  assert.match(api, /async function recordShadowRead\(/);
+  assert.match(api, /ct_sync_get_secret/);
+  assert.match(api, /content-length/);
+  assert.match(api, /Number\(\(error as any\)\?\.status\)\|\|500/);
+});
