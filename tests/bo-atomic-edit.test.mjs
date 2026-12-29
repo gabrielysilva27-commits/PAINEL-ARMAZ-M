@@ -36,7 +36,7 @@ test('Database function locks the row and rejects stale edits before replacing i
 
 test('CONTROL TOWER direct API also uses its atomic transaction', () => {
   const start = ctApi.indexOf('async function updateOccurrence(');
-  const end = ctApi.indexOf('\\nasync function cancelOccurrence(', start);
+  const end = ctApi.indexOf('\nasync function cancelOccurrence(', start);
   assert.ok(start >= 0 && end > start);
   const block = ctApi.slice(start, end);
   assert.match(block, /ct_ops_bo_update_occurrence_atomic/);
