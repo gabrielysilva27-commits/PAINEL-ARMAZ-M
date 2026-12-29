@@ -13,13 +13,13 @@ async function fetchPath(path) {
   return response;
 }
 
-test('Preview serves the exact Portal BO frontend from the Worker-first route', async () => {
+test('Production Worker serves the exact Portal BO frontend from the Worker-first route', async () => {
   const response = await fetchPath('/bo/app-v2.js');
   assert.match(response.headers.get('content-type') || '', /javascript/i);
   assert.equal(await response.text(), expectedApp);
 });
 
-test('Preview keeps the existing Portal HTML, styles and interview script available', async () => {
+test('Production Worker keeps the existing Portal HTML, styles and interview script available', async () => {
   for (const path of [
     '/',
     '/bo/index.html',
