@@ -1,3 +1,4 @@
+import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import {submitGrouped,resolveGrouped} from "./group-confront.mjs";
 import { createPinRecord, verifyPinRecord, validPinInput } from "./pin-crypto.mjs";
 import { createClient } from "jsr:@supabase/supabase-js@2.57.4";
@@ -30,6 +31,44 @@ const json=(req:Request,body:unknown,status=200)=>new Response(JSON.stringify(bo
 function b64url(bytes:Uint8Array){let s="";for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
 function randomToken(size=32){return b64url(crypto.getRandomValues(new Uint8Array(size)));}
 async function sha256(text:string){return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))));}
+
+async function recordShadowRead(module:string,sourceAction:string,principal:any,params:any,legacyResult:any){
+ try{
+  const {data:secret,error}=await db.rpc("ct_sync_get_secret",{p_name:"control_tower_sync_hmac"});
+  if(error||!secret)throw new Error("Chave de assinatura indisponível.");
+  const payload={
+   request_id:crypto.randomUUID(),module,source_action:sourceAction,principal,
+   params:params&&typeof params==="object"?params:{},legacy_result:legacyResult,
+   observed_at:new Date().toISOString(),
+   filter_summary:{from:params?.from||null,to:params?.to||null,status:params?.status||null,batch_id:params?.batch_id||null}
+  };
+  const raw=JSON.stringify(payload);
+  const bytes=new TextEncoder().encode(raw);
+  if(bytes.length>3_600_000)throw new Error("Resultado acima do limite de comparação.");
+  let binary="";for(const b of bytes)binary+=String.fromCharCode(b);
+  const payloadB64=btoa(binary),timestamp=Math.floor(Date.now()/1000);
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(String(secret)),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const sigBytes=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(String(timestamp)+"."+payloadB64)));
+  const signature=[...sigBytes].map(x=>x.toString(16).padStart(2,"0")).join("");
+  const response=await fetch("https://fixiaftyvsrwdaxszina.supabase.co/functions/v1/control-tower-operational-api",{
+   method:"POST",
+   headers:{"Content-Type":"application/json","x-ct-sync-timestamp":String(timestamp),"x-ct-sync-signature":signature},
+   body:JSON.stringify({action:"shadow_read_internal",payload_b64:payloadB64}),
+   signal:AbortSignal.timeout(4000)
+  });
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result?.ok!==true)console.warn("CT_SHADOW_READ_NOT_RECORDED",{module,sourceAction,status:response.status,reason:String(result?.error||"Resposta inválida").slice(0,160)});
+  else console.info("CT_SHADOW_READ_RECORDED",{module,sourceAction,matched:result.matched,legacy_count:result.legacy_count,shadow_count:result.shadow_count,difference_count:result.difference_count});
+ }catch(error:any){
+  console.warn("CT_SHADOW_READ_FAILED",{module,sourceAction,error:String(error?.message||error).slice(0,180)});
+ }
+}
+
+function scheduleShadowRead(module:string,sourceAction:string,principal:any,params:any,legacyResult:any){
+ try{EdgeRuntime.waitUntil(recordShadowRead(module,sourceAction,principal,params,legacyResult));}
+ catch(error:any){console.warn("CT_SHADOW_READ_SCHEDULE_FAILED",{module,sourceAction,error:String(error?.message||error).slice(0,180)});}
+}
+
 const pinRecord=createPinRecord;
 
 async function readBody(req:Request){
@@ -224,37 +263,73 @@ async function createConfrontation(conferencer:any,body:any){
 }
 
 async function updateOccurrence(conferencer:any,body:any){
-  const id=Number(body?.id);if(!Number.isInteger(id)||id<=0)throw new Error("B.O. inválido.");
-  const {data:old,error:oldError}=await db.from("bo_occurrences").select("*,items:bo_occurrence_items(*)").eq("id",id).in("status",["pending","returned"]).maybeSingle();
-  if(oldError)throw oldError;if(!old)throw new Error("Este B.O. não pode mais ser editado.");
+  const id=Number(body?.id);
+  if(!Number.isInteger(id)||id<=0)throw new Error("B.O. inválido.");
+
+  const expectedRevision=Number(body?.expected_revision);
+  const expectedStatus=cleanText(body?.expected_status,20);
+  if(!Number.isInteger(expectedRevision)||expectedRevision<1||!["pending","returned"].includes(expectedStatus)){
+    throw Object.assign(new Error("A edição está desatualizada. Atualize o histórico antes de salvar."),{status:409,code:"40001"});
+  }
+
+  const {data:old,error:oldError}=await db.from("bo_occurrences")
+    .select("*,items:bo_occurrence_items(*)").eq("id",id)
+    .in("status",["pending","returned"]).maybeSingle();
+  if(oldError)throw oldError;
+  if(!old)throw Object.assign(new Error("Este B.O. não pode mais ser editado. Atualize o histórico."),{status:409,code:"55000"});
+
   const isOwner=String(old.conferencer_id)===String(conferencer.id);
   if(!isOwner){
     if(old.record_kind!=="turn_a_confront"||!old.source_occurrence_id)throw new Error("Este B.O. não pertence ao seu acesso.");
-    const {data:source,error:sourceError}=await db.from("bo_occurrences").select("id").eq("id",old.source_occurrence_id).eq("conferencer_id",conferencer.id).eq("record_kind","turn_c_origin").maybeSingle();
+    const {data:source,error:sourceError}=await db.from("bo_occurrences").select("id")
+      .eq("id",old.source_occurrence_id).eq("conferencer_id",conferencer.id)
+      .eq("record_kind","turn_c_origin").maybeSingle();
     if(sourceError)throw sourceError;
     if(!source)throw new Error("Este B.O. não pertence ao seu acesso.");
   }
-  if(old.record_kind==="turn_c_origin"&&old.confront_state==="completed")throw new Error("O B.O. do Turno C já foi confrontado e não pode mais ser alterado.");
+  if(Number(old.revision)!==expectedRevision||old.status!==expectedStatus){
+    throw Object.assign(new Error("Este B.O. foi alterado desde que você abriu a edição. Atualize o histórico e tente novamente."),{status:409,code:"40001"});
+  }
+  if(old.record_kind==="turn_c_origin"&&old.confront_state==="completed"){
+    throw Object.assign(new Error("O B.O. do Turno C já foi confrontado e não pode mais ser alterado."),{status:409,code:"55000"});
+  }
+
   const input=validateOccurrenceInput(body?.occurrence);
   if(old.record_kind==="turn_a_confront"&&input.shift!=="A")throw new Error("O confronto oficial deve permanecer no Turno A.");
   const catalog=await catalogForCodes(input.items.map((x:any)=>x.sku_code));
-  const nextKind=old.record_kind==="turn_a_confront"?"turn_a_confront":(input.shift==="C"?"turn_c_origin":"standard");
-  const nextConfront=nextKind==="turn_c_origin"?(old.record_kind==="turn_c_origin"?(old.confront_state||"awaiting"):"awaiting"):null;
-  const update={
-    occurrence_date:input.occurrence_date,occurrence_time:input.occurrence_time,shift:old.record_kind==="turn_a_confront"?"A":input.shift,movement_type:input.movement_type,
-    location:input.location,subject_type:input.subject_type,factory_name:input.factory_name,employee_name:input.employee_name,employee_function:input.employee_function,reason:input.reason,
-    responsibility:input.responsibility,comments:input.comments,interview_report:input.interview_report,status:"pending",
-    record_kind:nextKind,confront_state:nextConfront,source_occurrence_id:old.record_kind==="turn_a_confront"?old.source_occurrence_id:null,
-    revision:Number(old.revision||1)+1,validation_comment:null,validated_by:null,validated_at:null,cancelled_at:null,updated_at:new Date().toISOString(),
+  const header={
+    occurrence_date:input.occurrence_date,
+    occurrence_time:input.occurrence_time,
+    shift:old.record_kind==="turn_a_confront"?"A":input.shift,
+    movement_type:input.movement_type,
+    location:input.location,
+    subject_type:input.subject_type,
+    factory_name:input.factory_name,
+    employee_name:input.employee_name,
+    employee_function:input.employee_function,
+    reason:input.reason,
+    responsibility:input.responsibility,
+    comments:input.comments,
+    interview_report:input.interview_report
   };
-  const {data:updated,error:updateError}=await db.from("bo_occurrences").update(update).eq("id",id).eq("status",old.status).select("id,bo_number,status,revision,submitted_at").maybeSingle();
-  if(updateError)throw updateError;if(!updated)throw new Error("O B.O. foi alterado enquanto você editava. Atualize o histórico e tente novamente.");
-  const {error:deleteError}=await db.from("bo_occurrence_items").delete().eq("occurrence_id",id);if(deleteError)throw deleteError;
-  const {error:itemError}=await db.from("bo_occurrence_items").insert(itemRecords(id,input,catalog));
-  if(itemError){
-    const restore=(old.items||[]).map(({id:_id,created_at:_created,...item}:any)=>item);
-    if(restore.length)await db.from("bo_occurrence_items").insert(restore);
-    throw itemError;
+
+  const {data:updated,error:updateError}=await db.rpc("bo_update_occurrence_atomic",{
+    p_id:id,
+    p_editor_id:conferencer.id,
+    p_expected_revision:expectedRevision,
+    p_expected_status:expectedStatus,
+    p_header:header,
+    p_items:itemRecords(id,input,catalog)
+  });
+  if(updateError){
+    const code=String(updateError.code||"");
+    const status=["40001","55000","P0002","P0001"].includes(code)?409:
+      code==="42501"?403:
+      (code.startsWith("22")||code.startsWith("23"))?400:500;
+    throw Object.assign(new Error(String(updateError.message||"Falha ao salvar a edição do B.O.")),{status,code});
+  }
+  if(!updated||typeof updated!=="object"||!updated.id){
+    throw Object.assign(new Error("A edição não retornou confirmação válida do banco."),{status:500});
   }
   return updated;
 }
@@ -530,8 +605,8 @@ Deno.serve(async(req:Request)=>{
         return json(req,{employees:data||[]});
       }
       if(action==="submit")return json(req,{occurrence:await createOccurrence(conferencer,body)},201);
-      if(action==="my_occurrences")return json(req,{occurrences:await myOccurrences(conferencer)});
-      if(action==="confront_queue")return json(req,{occurrences:await confrontQueue()});
+      if(action==="my_occurrences"){const result={occurrences:await myOccurrences(conferencer)};scheduleShadowRead("bo",action,{kind:"conferencer",conferencer_id:conferencer.id},body,result);return json(req,result);}
+      if(action==="confront_queue"){const result={occurrences:await confrontQueue()};scheduleShadowRead("bo",action,{kind:"conferencer",conferencer_id:conferencer.id},body,result);return json(req,result);}
       if(action==="confront_group_submit")return json(req,{result:await submitGrouped(db,conferencer,body)},201);
       if(["confront_submit","update_occurrence","resubmit","delete_occurrence"].includes(action)){
         const reserved=await db.from("bo_confront_list_sources").select("source_id,list:bo_confront_lists(status)").eq("source_id",Number(body.source_id||body.id)).maybeSingle();
@@ -548,7 +623,7 @@ Deno.serve(async(req:Request)=>{
       if(!isValidator(user))return json(req,{error:"Acesso restrito ao Controle."},403);
       if(action==="confront_group_resolve")return json(req,{result:await resolveGrouped(db,user,body)});
       const pending=await db.from("bo_confront_lists").select("*").eq("status","pending").order("created_at");
-      if(pending.error)throw pending.error;return json(req,{lists:pending.data||[]});
+      if(pending.error)throw pending.error;const result={lists:pending.data||[]};scheduleShadowRead("bo",action,{kind:"app_user",legacy_app_user_id:user.id},body,result);return json(req,result);
     }
     if(action==="permissions")return json(req,{can_validate:isValidator(user),can_manage_pins:user.role==="admin",can_delete:user.role==="admin",user:{display_name:user.display_name,role:user.role}});
     if(action==="admin_delete_occurrence"){
@@ -573,10 +648,10 @@ Deno.serve(async(req:Request)=>{
       return json(req,{ok:true,reference:logical.bo_number,occurrence:cancelled||logical});
     }
     if(!isValidator(user))return json(req,{error:"Sem autorização para acessar o Controle de B.O."},403);
-    if(action==="dashboard")return json(req,await dashboard(body));
+    if(action==="dashboard"){const result=await dashboard(body);scheduleShadowRead("bo",action,{kind:"app_user",legacy_app_user_id:user.id},body,result);return json(req,result);}
     if(action==="review")return json(req,{occurrence:await reviewOccurrence(user,body)});
     if(action==="bulk_validate")return json(req,await bulkValidateOccurrences(user,body));
-    if(action==="export")return json(req,await validatedForExport(body));
+    if(action==="export"){const result=await validatedForExport(body);scheduleShadowRead("bo",action,{kind:"app_user",legacy_app_user_id:user.id},body,result);return json(req,result);}
     if(action==="pin_status"){
       if(user.role!=="admin")return json(req,{error:"Somente administradores gerenciam PINs."},403);
       const {data,error}=await db.from("bo_conferencers").select("id,display_name,pin_hash,pin_updated_at,active").order("display_name");if(error)throw error;
@@ -597,7 +672,7 @@ Deno.serve(async(req:Request)=>{
     console.error(error);
     const message=error instanceof Error?error.message:(typeof (error as any)?.message==="string"?(error as any).message:"Erro interno no B.O. Digital.");
     const code=typeof (error as any)?.code==="string"?(error as any).code:null;
-    return json(req,{error:message,code},500);
+    return json(req,{error:message,code},Number((error as any)?.status)||500);
   }
 });
 
