@@ -43,5 +43,5 @@ ct_second="select public.ct_ops_bo_update_occurrence_atomic(290,'00000000-0000-0
 run_pair "portal-bo" "$portal_first" "$portal_second"
 run_pair "ct-bo" "$ct_first" "$ct_second"
 
-psql -X -v ON_ERROR_STOP=1 -c "select case when revision=2 and sku_code='FIRST190' then 'Portal concurrency final state verified' else 1/0::text end from public.bo_occurrences o join public.bo_occurrence_items i on i.occurrence_id=o.id where o.id=190;" >/dev/null
-psql -X -v ON_ERROR_STOP=1 -c "select case when revision=2 and sku_code='FIRST290' then 'CT concurrency final state verified' else 1/0::text end from public.ct_ops_bo_occurrences o join public.ct_ops_bo_occurrence_items i on i.occurrence_id=o.id where o.id=290;" >/dev/null
+psql -X -v ON_ERROR_STOP=1 -c "DO \\$\\$ BEGIN IF NOT EXISTS (SELECT 1 FROM public.bo_occurrences o JOIN public.bo_occurrence_items i ON i.occurrence_id=o.id WHERE o.id=190 AND o.revision=2 AND i.sku_code='FIRST190') THEN RAISE EXCEPTION 'Portal concurrency final state mismatch'; END IF; END \\$\\$;" >/dev/null
+psql -X -v ON_ERROR_STOP=1 -c "DO \\$\\$ BEGIN IF NOT EXISTS (SELECT 1 FROM public.ct_ops_bo_occurrences o JOIN public.ct_ops_bo_occurrence_items i ON i.occurrence_id=o.id WHERE o.id=290 AND o.revision=2 AND i.sku_code='FIRST290') THEN RAISE EXCEPTION 'CT concurrency final state mismatch'; END IF; END \\$\\$;" >/dev/null
