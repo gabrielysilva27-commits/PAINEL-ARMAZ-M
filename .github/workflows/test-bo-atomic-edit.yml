@@ -17,6 +17,8 @@ on:
     paths:
       - "bo/app-v2.js"
       - "supabase/functions/bo-api/**"
+      - "control-tower/supabase/functions/control-tower-operational-api/**"
+      - "control-tower/supabase/migrations/*bo_atomic_edit*"
       - "supabase/migrations/*bo_atomic_edit*"
       - "tests/bo-atomic-edit.test.mjs"
       - ".github/workflows/test-bo-atomic-edit.yml"
