@@ -6,10 +6,36 @@
   const $=id=>document.getElementById(id);
   let token=sessionStorage.getItem('bo_token')||'',conferencer=null,shift='',movement='',subjectType='Funcionário',editingOccurrence=null,confrontSource=null,employeeTimer=null,skuTimers=new WeakMap();
 
+  const RETRYABLE_READ_ACTIONS=new Set(['conferencers','bo_session','my_occurrences','confront_queue','confront_group_pending','catalog_search','employee_search','picking_product','permissions','dashboard','pin_status']);
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  function friendlyApiError(value,status=0){
+    const raw=String(value??'').trim();
+    const html=/^\\s*(?:<!doctype\\s+html|<html\\b|<!--)/i.test(raw);
+    if(html||/521:\\s*Web server is down|Error code 521/i.test(raw)||status>=500||status===408||status===429){
+      return 'O serviço do B.O. Digital está temporariamente indisponível. Aguarde alguns instantes e tente novamente.';
+    }
+    return raw?raw.slice(0,240):'Não foi possível concluir a solicitação. Tente novamente.';
+  }
   async function call(action,payload={},auth=true){
     const headers={'Content-Type':'application/json'};if(auth&&token)headers['x-bo-token']=token;
-    const r=await fetch(API,{method:'POST',headers,body:JSON.stringify({action,...payload})});
-    const d=await r.json().catch(()=>({error:'Resposta inválida'}));if(!r.ok)throw new Error(d.error||'Erro no B.O. Digital');return d;
+    const retryable=RETRYABLE_READ_ACTIONS.has(action);
+    for(let attempt=0;attempt<(retryable?2:1);attempt++){
+      let r;
+      try{r=await fetch(API,{method:'POST',headers,body:JSON.stringify({action,...payload})});}
+      catch(error){
+        if(retryable&&attempt===0){await wait(650);continue;}
+        throw new Error('Não foi possível conectar ao B.O. Digital. Verifique a conexão e tente novamente.');
+      }
+      const raw=await r.text().catch(()=>'');
+      let d={};try{d=raw?JSON.parse(raw):{};}catch{}
+      const htmlResponse=/^\\s*(?:<!doctype\\s+html|<html\\b|<!--)/i.test(raw);
+      if(r.ok&&!htmlResponse)return d;
+      if(retryable&&attempt===0&&(!r.ok&&(r.status>=500||r.status===408||r.status===429)||htmlResponse)){
+        await wait(650);continue;
+      }
+      throw new Error(friendlyApiError(d.error||d.message||(htmlResponse?raw:''),r.status||502));
+    }
+    throw new Error('O serviço do B.O. Digital está temporariamente indisponível. Tente novamente.');
   }
   function toast(msg,error=false){const t=$('toast');t.textContent=msg;t.classList.toggle('error',error);t.classList.remove('hidden');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.add('hidden'),3200);}
   function show(id){for(const x of ['loginView','formView','successView','historyView','confrontView'])$(x).classList.toggle('hidden',x!==id);}
@@ -24,7 +50,7 @@
 
   async function loadConferencers(){
     try{const d=await call('conferencers',{},false);$('conferencerSelect').innerHTML='<option value="">Selecione...</option>'+d.conferencers.map(x=>'<option value="'+x.id+'">'+escapeHtml(x.display_name)+'</option>').join('');}
-    catch(e){$('loginError').textContent=e.message;}
+    catch(e){$('conferencerSelect').innerHTML='<option value="">Indisponível — atualize para tentar novamente</option>';$('loginError').textContent=e.message;}
   }
   async function restore(){if(!token)return show('loginView');try{const d=await call('bo_session');conferencer=d.conferencer;enter();}catch{token='';sessionStorage.removeItem('bo_token');show('loginView');}}
   function enter(){show('formView');$('loggedName').textContent='Conferente: '+conferencer.display_name;resetForm();}
