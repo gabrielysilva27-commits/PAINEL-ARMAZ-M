@@ -170,7 +170,7 @@
     $('repackMonth')?.addEventListener('change',e=>{S.month=e.target.value;load()});$('repackRefresh')?.addEventListener('click',load);
     clearInterval(window.__repackTicker);window.__repackTicker=setInterval(()=>document.querySelectorAll('[data-repack-elapsed]').forEach(el=>el.textContent=elapsed(el.dataset.repackElapsed)),1000);
   }
-  ensureAssets();ensureView();setTimeout(addNav,520);
+  ensureView();setTimeout(addNav,520);
   clearInterval(window.__repackLiveRefresh);
   window.__repackLiveRefresh=setInterval(refreshLive,15000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLive()});
