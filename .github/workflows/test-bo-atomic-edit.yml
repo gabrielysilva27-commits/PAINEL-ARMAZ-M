@@ -85,4 +85,4 @@ jobs:
         run: |
           body="$(curl --fail --silent --show-error --max-time 15 https://control-tower.gabrielysilva27.workers.dev/health)"
           printf '%s' "$body" | grep -q '"ok":true'
-          printf '%s\\n' "$body"
+          printf '%s\n' "$body"
