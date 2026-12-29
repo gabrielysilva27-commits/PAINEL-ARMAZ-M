@@ -48,9 +48,12 @@ assert.throws(
 );
 
 const pcfSource = fs.readFileSync(path.join(__dirname, "..", "lib", "vales-pcf.js"), "utf8");
-assert.match(pcfSource, /resolveWindowsSystemTool\("reg\.exe"\)/);
-assert.match(pcfSource, /resolveWindowsSystemTool\("tar\.exe"\)/);
-assert.match(pcfSource, /parseDefaultPrinterRegistryOutput\(output\)/);
-assert.doesNotMatch(pcfSource, /powershell\.exe|resolvePowerShellExe/);
+// O PCF usa o SumatraPDF empacotado e envia a impressão à impressora padrão.
+// Os helpers de resolução de ferramentas são testados acima, mas o caminho
+// produtivo não depende de reg.exe nem de tar.exe.
+assert.match(pcfSource, /path\.join\(rootDir, "printer", "SumatraPDF\.exe"\)/);
+assert.match(pcfSource, /"-print-to-default"/);
+assert.match(pcfSource, /spawnSync\(sumatra, buildSumatraPrintArgs\(document\.path\)/);
+assert.doesNotMatch(pcfSource, /powershell\.exe|resolvePowerShellExe/i);
 
 console.log("Windows printer lookup and Sumatra extraction avoid PowerShell: OK");

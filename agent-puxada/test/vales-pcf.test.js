@@ -30,7 +30,7 @@ const prestacao = [
 ].join("\r\n");
 
 
-function testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource() {
+function testDriverConflictDefaultsToValesAndAllowsExplicitTeamChoice() {
   const mismatchedTeam = team.replace(
     "531036;RJM5A09;1808;Wellington Coutinho TEXEIRA;;;;",
     "531036;RJM5A09;9999;MOTORISTA DA ESCALA;;;;"
@@ -47,25 +47,30 @@ function testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource() {
   assert.equal(conflicts[0].team_driver.code, "9999");
   assert.equal(conflicts[0].vales_driver.name, "Wellington Coutinho TEXEIRA");
   assert.equal(conflicts[0].team_driver.name, "MOTORISTA DA ESCALA");
+
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pcf-driver-choice-"));
   try {
-    assert.throws(() => preparePcfDocuments({ report_date: "2026-12-18" }, buffers, temp), /motoristas divergentes|escolha/i);
+    // Política operacional: sem override, prevalece o motorista do 03.05.26.
+    const defaultResult = preparePcfDocuments(
+      { report_date: "2026-12-18" }, buffers, temp
+    );
+    const defaultDoc = defaultResult.documents.find(item => item.map_number === "531036");
+    assert.ok(defaultDoc);
+    assert.equal(defaultDoc.driver_code, "1808");
+    assert.equal(defaultDoc.driver_name, "Wellington Coutinho TEXEIRA");
+    assert.equal(defaultDoc.driver_source, "03.05.26");
 
-    const fromVales = preparePcfDocuments({
+    assert.throws(() => preparePcfDocuments({
       report_date: "2026-12-18",
-      driver_overrides: [{ map_number: "531036", source: "vales" }]
-    }, buffers, temp);
-    const valeDoc = fromVales.documents.find(item => item.map_number === "531036");
-    assert.equal(valeDoc.driver_code, "1808");
-    assert.equal(valeDoc.driver_name, "Wellington Coutinho TEXEIRA");
-    assert.equal(valeDoc.driver_source, "03.05.26");
-    assert.equal(valeDoc.recipient_code, "1808");
+      driver_overrides: [{ map_number: "531036", source: "invalid" }]
+    }, buffers, temp), /Seleção de motorista inválida/i);
 
     const fromTeam = preparePcfDocuments({
       report_date: "2026-12-18",
       driver_overrides: [{ map_number: "531036", source: "team" }]
     }, buffers, temp);
     const teamDoc = fromTeam.documents.find(item => item.map_number === "531036");
+    assert.ok(teamDoc);
     assert.equal(teamDoc.driver_code, "9999");
     assert.equal(teamDoc.driver_name, "MOTORISTA DA ESCALA");
     assert.equal(teamDoc.driver_source, "03.11.29");
@@ -74,7 +79,6 @@ function testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource() {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 }
-
 function testDuplicatePagesAreRemovedWithoutDroppingContinuations() {
   const report = [
     "PW02136R-t-Promax Web (052) Prestacao de Contas LIBERADA Mapa: 531.058 de 19/12/2026 21/12/2026 Pag. 19",
@@ -153,21 +157,42 @@ function run() {
     assert.equal(fs.readFileSync(result.print_preview.pdf_path).subarray(0,8).toString("ascii"), "%PDF-1.4");
     const previewText = fs.readFileSync(result.print_preview.pdf_path, "latin1");
     assert.match(previewText, /ViewerPreferences << \/NumCopies 1 \/Duplex \/DuplexFlipLongEdge >>/);
-    assert.match(previewText, /LUCAS SOARES Pereira/);
-    assert.match(previewText, /IVAN dos Santos Araujo/);
-    assert.match(previewText, /Guilherme Chaves RAMOS/);
+    // O gerador grava strings PDF como sequências hexadecimais WinAnsi, não como texto puro.
+    const previewPdfText = [...previewText.matchAll(/<([0-9a-f]+)> Tj/gi)]
+      .map(([, hex]) => Buffer.from(hex, "hex").toString("latin1"))
+      .join("\\n");
+    // O mapa 531058 é dividido entre os dois ajudantes; o 531036, sem ajudantes,
+    // gera o PCF para o motorista. Confere os destinatários efetivos do desmembramento.
+    assert.deepEqual(result.documents.map(item => item.recipient_name).sort(), [
+      "Guilherme Chaves RAMOS", "IVAN dos Santos Araujo", "Wellington Coutinho TEXEIRA"
+    ].sort());
+    assert.match(previewPdfText, /Wellington Coutinho TEXEIRA/);
+    assert.match(previewPdfText, /IVAN dos Santos Araujo/);
+    assert.match(previewPdfText, /Guilherme Chaves RAMOS/);
+    assert.doesNotMatch(previewPdfText, /LUCAS SOARES Pereira/);
     const pdfStreams = [...previewText.matchAll(/stream\n([\s\S]*?)endstream/g)];
     assert.equal(pdfStreams.length, 6);
     assert.match(pdfStreams[0][1], /\/F2/);
     assert.doesNotMatch(pdfStreams[1][1], /\/F2|0\.55 w/);
-    const continuationHex = Buffer.from("Conteudo do mapa 531058 - vasilhame e resumo financeiro", "latin1").toString("hex");
-    assert.ok(pdfStreams[1][1].toLowerCase().includes(continuationHex));
+    const decodedPdfStreams = pdfStreams.map(([, stream]) =>
+      [...stream.matchAll(/<([0-9a-f]+)> Tj/gi)]
+        .map(([, hex]) => Buffer.from(hex, "hex").toString("latin1"))
+        .join("\\n")
+    );
+    const continuationPages = decodedPdfStreams.filter((_, index) => index % 2 === 1);
+    assert.ok(continuationPages.some(text => text.includes(
+      "Conteudo do mapa 531036 - vasilhame e resumo financeiro"
+    )));
+    assert.ok(continuationPages.some(text => text.includes(
+      "Conteudo do mapa 531058 - vasilhame e resumo financeiro"
+    )));
     const html = fs.readFileSync(result.print_preview.html_path, "utf8");
     assert.match(html, /window\.print\(\)/);
     assert.match(html, /<title>VALES - 18\/12\/2026<\/title>/);
-    assert.match(html, /LUCAS SOARES Pereira/);
+    assert.match(html, /Wellington Coutinho TEXEIRA/);
     assert.match(html, /IVAN dos Santos Araujo/);
     assert.match(html, /Guilherme Chaves RAMOS/);
+    assert.doesNotMatch(html, /LUCAS SOARES Pereira/);
     assert.equal((html.match(/class="page"/g) || []).length, 6);
     // Há três recebedores: a identificação deve aparecer só nas três frentes.
     assert.equal((html.match(/<header>/g) || []).length, 3);
@@ -298,7 +323,7 @@ function run() {
 try {
   testDuplicatePagesAreRemovedWithoutDroppingContinuations();
   testOddPageRecipientGetsBlankBackside();
-  testDriverConflictRequiresExplicitChoiceAndAppliesSelectedSource();
+  testDriverConflictDefaultsToValesAndAllowsExplicitTeamChoice();
   run();
 }
 catch (error) {

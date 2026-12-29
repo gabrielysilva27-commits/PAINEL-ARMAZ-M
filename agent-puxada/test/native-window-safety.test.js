@@ -66,7 +66,9 @@ const rosterSource = fs.readFileSync(
 assert.match(rosterSource, /refreshedDateLabels/);
 assert.match(rosterSource, /date-pair-refresh/);
 assert.match(rosterSource, /verifiedDates/);
-assert.ok(rosterSource.includes('TEAM_ROSTER_ISSUE = L"date-to:" + REPORT_INPUT_ISSUE;'));
+assert.match(rosterSource, /TEAM_ROSTER_ISSUE = L"date-to:" \+ REPORT_INPUT_ISSUE \+/);
+assert.match(rosterSource, /L":before=" \+ dateToRead/);
+assert.match(rosterSource, /L":rect="/);
 const reportInput = section("static IUIAutomationElement* FindReportInputElement", "static bool ReadMsaaOptionState");
 assert.match(reportInput, /get_ControlViewWalker/);
 assert.match(reportInput, /GetParentElement/);
