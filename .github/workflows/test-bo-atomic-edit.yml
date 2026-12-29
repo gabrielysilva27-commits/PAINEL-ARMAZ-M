@@ -1,0 +1,36 @@
+name: Teste de edição atômica de B.O.
+
+on:
+  pull_request:
+    paths:
+      - "bo/app-v2.js"
+      - "supabase/functions/bo-api/**"
+      - "supabase/migrations/*bo_atomic_edit*"
+      - "tests/bo-atomic-edit.test.mjs"
+      - ".github/workflows/test-bo-atomic-edit.yml"
+  push:
+    branches:
+      - main
+      - fix/control-tower-bo-atomic-edit
+    paths:
+      - "bo/app-v2.js"
+      - "supabase/functions/bo-api/**"
+      - "supabase/migrations/*bo_atomic_edit*"
+      - "tests/bo-atomic-edit.test.mjs"
+      - ".github/workflows/test-bo-atomic-edit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  bo-atomic-edit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify atomic edit contract
+        run: node --test tests/bo-atomic-edit.test.mjs
