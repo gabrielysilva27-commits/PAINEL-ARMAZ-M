@@ -1,14 +1,14 @@
-name: Teste de edição atômica de B.O.
+name: Homologação gratuita de edição atômica de B.O.
 
 on:
   pull_request:
     paths:
       - "bo/app-v2.js"
       - "supabase/functions/bo-api/**"
-      - "control-tower/supabase/migrations/*bo_atomic_edit*"
       - "control-tower/supabase/functions/control-tower-operational-api/**"
       - "supabase/migrations/*bo_atomic_edit*"
-      - "tests/bo-atomic-edit.test.mjs"
+      - "control-tower/supabase/migrations/*bo_atomic_edit*"
+      - "tests/**"
       - ".github/workflows/test-bo-atomic-edit.yml"
   push:
     branches:
@@ -18,23 +18,71 @@ on:
       - "bo/app-v2.js"
       - "supabase/functions/bo-api/**"
       - "control-tower/supabase/functions/control-tower-operational-api/**"
-      - "control-tower/supabase/migrations/*bo_atomic_edit*"
       - "supabase/migrations/*bo_atomic_edit*"
-      - "tests/bo-atomic-edit.test.mjs"
+      - "control-tower/supabase/migrations/*bo_atomic_edit*"
+      - "tests/**"
       - ".github/workflows/test-bo-atomic-edit.yml"
 
 permissions:
   contents: read
 
 jobs:
-  bo-atomic-edit:
+  static-contract:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Verify atomic edit contract
+      - name: Verify Portal and CONTROL TOWER code paths
         run: node --test tests/bo-atomic-edit.test.mjs
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bo_atomic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bo_atomic_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: bo_atomic_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y postgresql-client
+      - name: Build disposable Portal and CONTROL TOWER schema fixtures
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/sql/bo-atomic-edit-fixtures.sql
+      - name: Apply both migrations to disposable PostgreSQL
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229123000_bo_atomic_edit.sql
+          psql -X -v ON_ERROR_STOP=1 -f control-tower/supabase/migrations/20261229124500_ct_bo_atomic_edit.sql
+      - name: Test success, stale revision, rollback, business guards and privileges
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/sql/bo-atomic-edit-integration.sql
+      - name: Prepare two-writer race fixtures
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/sql/bo-atomic-edit-concurrency-fixtures.sql
+      - name: Prove concurrent writers cannot overwrite each other
+        run: bash tests/scripts/test-bo-atomic-edit-concurrency.sh
+
+  cloudflare-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read-only smoke test of CONTROL TOWER Worker
+        run: |
+          body="$(curl --fail --silent --show-error --max-time 15 https://control-tower.gabrielysilva27.workers.dev/health)"
+          printf '%s' "$body" | grep -q '"ok":true'
+          printf '%s\\n' "$body"
