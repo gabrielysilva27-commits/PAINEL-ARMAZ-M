@@ -90,7 +90,7 @@ jobs:
   cloudflare-asset-preview:
     runs-on: ubuntu-latest
     env:
-      PAINEL_ASSET_PREVIEW_URL: https://9a99e1ef-painel-armaz-m.gabrielysilva27.workers.dev
+      PAINEL_ASSET_PREVIEW_URL: https://painel-armaz-m.gabrielysilva27.workers.dev
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
