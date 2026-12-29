@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const base = process.env.PAINEL_ASSET_PREVIEW_URL;
 assert.ok(base, 'Set PAINEL_ASSET_PREVIEW_URL to the isolated Cloudflare preview URL');
-const expectedApp = readFileSync(new URL('../../bo/app-v2.js', import.meta.url), 'utf8');
+const expectedApp = readFileSync(new URL('../bo/app-v2.js', import.meta.url), 'utf8');
 
 async function fetchPath(path) {
   const url = new URL(path, base);
