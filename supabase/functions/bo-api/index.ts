@@ -224,37 +224,73 @@ async function createConfrontation(conferencer:any,body:any){
 }
 
 async function updateOccurrence(conferencer:any,body:any){
-  const id=Number(body?.id);if(!Number.isInteger(id)||id<=0)throw new Error("B.O. inválido.");
-  const {data:old,error:oldError}=await db.from("bo_occurrences").select("*,items:bo_occurrence_items(*)").eq("id",id).in("status",["pending","returned"]).maybeSingle();
-  if(oldError)throw oldError;if(!old)throw new Error("Este B.O. não pode mais ser editado.");
+  const id=Number(body?.id);
+  if(!Number.isInteger(id)||id<=0)throw new Error("B.O. inválido.");
+
+  const expectedRevision=Number(body?.expected_revision);
+  const expectedStatus=cleanText(body?.expected_status,20);
+  if(!Number.isInteger(expectedRevision)||expectedRevision<1||!["pending","returned"].includes(expectedStatus)){
+    throw Object.assign(new Error("A edição está desatualizada. Atualize o histórico antes de salvar."),{status:409,code:"40001"});
+  }
+
+  const {data:old,error:oldError}=await db.from("bo_occurrences")
+    .select("*,items:bo_occurrence_items(*)").eq("id",id)
+    .in("status",["pending","returned"]).maybeSingle();
+  if(oldError)throw oldError;
+  if(!old)throw Object.assign(new Error("Este B.O. não pode mais ser editado. Atualize o histórico."),{status:409,code:"55000"});
+
   const isOwner=String(old.conferencer_id)===String(conferencer.id);
   if(!isOwner){
     if(old.record_kind!=="turn_a_confront"||!old.source_occurrence_id)throw new Error("Este B.O. não pertence ao seu acesso.");
-    const {data:source,error:sourceError}=await db.from("bo_occurrences").select("id").eq("id",old.source_occurrence_id).eq("conferencer_id",conferencer.id).eq("record_kind","turn_c_origin").maybeSingle();
+    const {data:source,error:sourceError}=await db.from("bo_occurrences").select("id")
+      .eq("id",old.source_occurrence_id).eq("conferencer_id",conferencer.id)
+      .eq("record_kind","turn_c_origin").maybeSingle();
     if(sourceError)throw sourceError;
     if(!source)throw new Error("Este B.O. não pertence ao seu acesso.");
   }
-  if(old.record_kind==="turn_c_origin"&&old.confront_state==="completed")throw new Error("O B.O. do Turno C já foi confrontado e não pode mais ser alterado.");
+  if(Number(old.revision)!==expectedRevision||old.status!==expectedStatus){
+    throw Object.assign(new Error("Este B.O. foi alterado desde que você abriu a edição. Atualize o histórico e tente novamente."),{status:409,code:"40001"});
+  }
+  if(old.record_kind==="turn_c_origin"&&old.confront_state==="completed"){
+    throw Object.assign(new Error("O B.O. do Turno C já foi confrontado e não pode mais ser alterado."),{status:409,code:"55000"});
+  }
+
   const input=validateOccurrenceInput(body?.occurrence);
   if(old.record_kind==="turn_a_confront"&&input.shift!=="A")throw new Error("O confronto oficial deve permanecer no Turno A.");
   const catalog=await catalogForCodes(input.items.map((x:any)=>x.sku_code));
-  const nextKind=old.record_kind==="turn_a_confront"?"turn_a_confront":(input.shift==="C"?"turn_c_origin":"standard");
-  const nextConfront=nextKind==="turn_c_origin"?(old.record_kind==="turn_c_origin"?(old.confront_state||"awaiting"):"awaiting"):null;
-  const update={
-    occurrence_date:input.occurrence_date,occurrence_time:input.occurrence_time,shift:old.record_kind==="turn_a_confront"?"A":input.shift,movement_type:input.movement_type,
-    location:input.location,subject_type:input.subject_type,factory_name:input.factory_name,employee_name:input.employee_name,employee_function:input.employee_function,reason:input.reason,
-    responsibility:input.responsibility,comments:input.comments,interview_report:input.interview_report,status:"pending",
-    record_kind:nextKind,confront_state:nextConfront,source_occurrence_id:old.record_kind==="turn_a_confront"?old.source_occurrence_id:null,
-    revision:Number(old.revision||1)+1,validation_comment:null,validated_by:null,validated_at:null,cancelled_at:null,updated_at:new Date().toISOString(),
+  const header={
+    occurrence_date:input.occurrence_date,
+    occurrence_time:input.occurrence_time,
+    shift:old.record_kind==="turn_a_confront"?"A":input.shift,
+    movement_type:input.movement_type,
+    location:input.location,
+    subject_type:input.subject_type,
+    factory_name:input.factory_name,
+    employee_name:input.employee_name,
+    employee_function:input.employee_function,
+    reason:input.reason,
+    responsibility:input.responsibility,
+    comments:input.comments,
+    interview_report:input.interview_report
   };
-  const {data:updated,error:updateError}=await db.from("bo_occurrences").update(update).eq("id",id).eq("status",old.status).select("id,bo_number,status,revision,submitted_at").maybeSingle();
-  if(updateError)throw updateError;if(!updated)throw new Error("O B.O. foi alterado enquanto você editava. Atualize o histórico e tente novamente.");
-  const {error:deleteError}=await db.from("bo_occurrence_items").delete().eq("occurrence_id",id);if(deleteError)throw deleteError;
-  const {error:itemError}=await db.from("bo_occurrence_items").insert(itemRecords(id,input,catalog));
-  if(itemError){
-    const restore=(old.items||[]).map(({id:_id,created_at:_created,...item}:any)=>item);
-    if(restore.length)await db.from("bo_occurrence_items").insert(restore);
-    throw itemError;
+
+  const {data:updated,error:updateError}=await db.rpc("bo_update_occurrence_atomic",{
+    p_id:id,
+    p_editor_id:conferencer.id,
+    p_expected_revision:expectedRevision,
+    p_expected_status:expectedStatus,
+    p_header:header,
+    p_items:itemRecords(id,input,catalog)
+  });
+  if(updateError){
+    const code=String(updateError.code||"");
+    const status=["40001","55000","P0002","P0001"].includes(code)?409:
+      code==="42501"?403:
+      (code.startsWith("22")||code.startsWith("23"))?400:500;
+    throw Object.assign(new Error(String(updateError.message||"Falha ao salvar a edição do B.O.")),{status,code});
+  }
+  if(!updated||typeof updated!=="object"||!updated.id){
+    throw Object.assign(new Error("A edição não retornou confirmação válida do banco."),{status:500});
   }
   return updated;
 }
@@ -597,7 +633,8 @@ Deno.serve(async(req:Request)=>{
     console.error(error);
     const message=error instanceof Error?error.message:(typeof (error as any)?.message==="string"?(error as any).message:"Erro interno no B.O. Digital.");
     const code=typeof (error as any)?.code==="string"?(error as any).code:null;
-    return json(req,{error:message,code},500);
+    const status=Number((error as any)?.status)||500;
+    return json(req,{error:message,code},status);
   }
 });
 
