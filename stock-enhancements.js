@@ -66,9 +66,9 @@
   }
   async function renderReplenishment(force=false){
     const view=$('replenishmentView'); if(!view||view.classList.contains('hidden')||U.busy)return;
-     await ensureCore();ensureStyles();
     U.busy=true;
     try{
+      await ensureCore();ensureStyles();
       await load(force);
       let codes=U.codes.length?[...U.codes]:Array(10).fill('');
       if(codes.length<10)codes=[...codes,...Array(10-codes.length).fill('')];
