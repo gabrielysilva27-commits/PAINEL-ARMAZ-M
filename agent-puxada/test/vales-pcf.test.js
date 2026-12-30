@@ -282,7 +282,7 @@ function run() {
       "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;NUMERO TITULO;Vale",
       "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;958673;77.143",
       "531036;RJM5A09;1.808;Wellington Coutinho TEXEIRA;44,96;;77.150"
-    ].join("\\r\\n");
+    ].join("\r\n");
     const onlyTitleRows = readVales(Buffer.from(mixedTitleCsv, "latin1"));
     assert.deepEqual(onlyTitleRows.map(item => item.map), ["531058"]);
     assert.deepEqual(onlyTitleRows[0].titleNumbers, ["958673"]);
@@ -293,7 +293,7 @@ function run() {
     const legacyValesWithoutTitleNumber = [
       "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
       "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;77.143"
-    ].join("\\r\\n");
+    ].join("\r\n");
     assert.throws(() => readVales(Buffer.from(legacyValesWithoutTitleNumber, "latin1")),
       /nenhum vale com número de título válido/);
     assert.throws(() => preparePcfDocuments({
