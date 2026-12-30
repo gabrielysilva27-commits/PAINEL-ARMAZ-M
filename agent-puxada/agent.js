@@ -323,16 +323,23 @@ async function main() {
             driverConflicts.map(item => item.map_number).join(", ") + ".");
         }
         const generated = valesPcf.preparePcfDocuments(generationInput, sourceBuffers, ROOT);
+        const ignoredRows = Number(generated.ignored_rows_without_title_number || 0);
+        const ignoredAmount = Number(generated.ignored_amount_without_title_number_cents || 0);
+        const ignoredSummary = ignoredRows
+          ? " " + ignoredRows + " linha(s) sem número de título foram ignoradas (R$ " + valesPcf.moneyBR(ignoredAmount) + " excluídos)."
+          : "";
         await controlTowerApi.heartbeat({
           job_id:jobId,
           progress:{
             stage:"pcf-generated",
-            message:generated.document_count+" PCFs gerados para "+generated.map_count+" mapas do relatório 03.05.26.",
+            message:generated.document_count+" PCFs gerados para "+generated.map_count+" mapas do relatório 03.05.26."+ignoredSummary,
             routine_code:routineCode,
             report_date:reportDate,
             document_count:generated.document_count,
             map_count:generated.map_count,
-            total_cents:generated.vale_total_cents
+            total_cents:generated.vale_total_cents,
+            ignored_rows_without_title_number:ignoredRows,
+            ignored_amount_without_title_number_cents:ignoredAmount
           }
         });
 
@@ -392,6 +399,8 @@ async function main() {
             map_count:generated.map_count,
             document_count:generated.document_count,
             vale_total_cents:generated.vale_total_cents,
+            ignored_rows_without_title_number:ignoredRows,
+            ignored_amount_without_title_number_cents:ignoredAmount,
             maps:generated.maps
           },
           documents:uploaded
@@ -407,6 +416,8 @@ async function main() {
             map_count:generated.map_count,
             document_count:generated.document_count,
             vale_total_cents:generated.vale_total_cents,
+            ignored_rows_without_title_number:ignoredRows,
+            ignored_amount_without_title_number_cents:ignoredAmount,
             generated_count:generated.document_count,
             stage:"ready-for-operator-print",
             print_preview:{
@@ -419,7 +430,7 @@ async function main() {
             maps:generated.maps
           }
         });
-        log("Control Tower: "+generated.document_count+" PCFs gerados e disponíveis para revisão. Nenhum documento foi enviado à impressora.");
+        log("Control Tower: "+generated.document_count+" PCFs gerados e disponíveis para revisão. "+ignoredRows+" linha(s) sem número de título ignoradas; valor excluído: R$ "+valesPcf.moneyBR(ignoredAmount)+". Nenhum documento foi enviado à impressora.");
         return;
       }
 
