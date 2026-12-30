@@ -278,17 +278,31 @@ function run() {
     ].join("\r\n");
     assert.deepEqual(readVales(Buffer.from(multiTitleCsv,"latin1"))[0].titleNumbers, ["958673","958674"]);
 
+    const mixedTitleCsv = [
+      "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;NUMERO TITULO;Vale",
+      "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;958673;77.143",
+      "531036;RJM5A09;1.808;Wellington Coutinho TEXEIRA;44,96;;77.150"
+    ].join("\\r\\n");
+    const onlyTitleRows = readVales(Buffer.from(mixedTitleCsv, "latin1"));
+    assert.deepEqual(onlyTitleRows.map(item => item.map), ["531058"]);
+    assert.deepEqual(onlyTitleRows[0].titleNumbers, ["958673"]);
+    assert.equal(onlyTitleRows.ignoredRowsWithoutTitleNumber, 1);
+    assert.equal(onlyTitleRows.ignoredAmountWithoutTitleNumberCents, 4496);
+    assert.ok(!JSON.stringify(onlyTitleRows).includes("77.150"));
+
     const legacyValesWithoutTitleNumber = [
       "Mapa;Placa;Cod Mot/Aju;Nome Mot/Aju;Valor;Vale",
       "531058;LUK3A78;1.015;LUCAS SOARES Pereira;117,99;77.143"
     ].join("\\r\\n");
+    assert.throws(() => readVales(Buffer.from(legacyValesWithoutTitleNumber, "latin1")),
+      /nenhum vale com número de título válido/);
     assert.throws(() => preparePcfDocuments({
       report_date: "2026-12-18"
     }, {
       vales: Buffer.from(legacyValesWithoutTitleNumber, "latin1"),
       team: Buffer.from(team, "latin1"),
       prestacao: Buffer.from(prestacao, "latin1")
-    }, temp), /sem número em NUMERO TITULO/);
+    }, temp), /nenhum vale com número de título válido/);
     console.log("Geração de PCFs por mapa, rateio e motorista sem ajudantes: OK");
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
