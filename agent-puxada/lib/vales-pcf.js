@@ -126,22 +126,28 @@ function safeFilePart(value) {
 function readVales(buffer) {
   const rows = parseSemicolonCsv(decodeWindows1252(buffer));
   const vales = new Map();
+  let ignoredRowsWithoutTitleNumber = 0;
+  let ignoredAmountWithoutTitleNumberCents = 0;
   for (const row of rows) {
     const map = digits(pick(row, "Mapa"));
     if (!map) continue;
+    // Só entram no desmembramento os registros que identificam ao menos
+    // um número de título. "Vale" é referência do vale, nunca da nota.
+    const titleNumbers = pickTitleNumbers(row);
+    if (!titleNumbers.length) {
+      ignoredRowsWithoutTitleNumber++;
+      const excludedAmount = parseMoneyCents(pick(row, "Valor"));
+      if (Number.isSafeInteger(excludedAmount) && excludedAmount > 0) {
+        ignoredAmountWithoutTitleNumberCents += excludedAmount;
+      }
+      continue;
+    }
     const amountCents = parseMoneyCents(pick(row, "Valor"));
     const plate = pick(row, "Placa").replace(/\s/g, "").toUpperCase();
     const driverCode = digits(pick(row, "Cod Mot/Aju"));
     const driverName = pick(row, "Nome Mot/Aju");
-    // O relatório 03.05.26 informa os números das notas nas colunas
-    // "Nr Titulo 1" até "Nr Titulo 10". Também aceitamos o cabeçalho
-    // consolidado "NUMERO TITULO". A coluna "Vale" nunca é título da nota.
-    const titleNumbers = pickTitleNumbers(row);
     if (amountCents === null || amountCents <= 0 || !plate || !driverCode) {
       throw new Error("03.05.26: linha " + row.__row + " sem mapa, placa, motorista ou valor válido.");
-    }
-    if (!titleNumbers.length) {
-      throw new Error("03.05.26: linha " + row.__row + " sem número em NUMERO TITULO ou NR TITULO 1-10. A coluna Vale não pode substituir o número da nota.");
     }
     const existing = vales.get(map);
     if (existing) {
@@ -157,8 +163,16 @@ function readVales(buffer) {
       });
     }
   }
-  if (!vales.size) throw new Error("03.05.26: nenhum vale válido foi encontrado.");
-  return [...vales.values()].sort((a, b) => a.map.localeCompare(b.map));
+  if (!vales.size) {
+    throw new Error("03.05.26: nenhum vale com número de título válido foi encontrado. " +
+      ignoredRowsWithoutTitleNumber + " linha(s) sem número de título foram ignoradas; a coluna Vale não substitui o número da nota.");
+  }
+  const result = [...vales.values()].sort((a, b) => a.map.localeCompare(b.map));
+  Object.defineProperties(result, {
+    ignoredRowsWithoutTitleNumber: { value: ignoredRowsWithoutTitleNumber, enumerable: false },
+    ignoredAmountWithoutTitleNumberCents: { value: ignoredAmountWithoutTitleNumberCents, enumerable: false }
+  });
+  return result;
 }
 
 function readTeam(buffer) {
@@ -571,6 +585,8 @@ function preparePcfDocuments(input, buffers, rootDir) {
     document_count: documents.length,
     vale_total_cents: centsTotal,
     assigned_total_cents: assignedCents,
+    ignored_rows_without_title_number: vales.ignoredRowsWithoutTitleNumber || 0,
+    ignored_amount_without_title_number_cents: vales.ignoredAmountWithoutTitleNumberCents || 0,
     print_preview: {
       pdf_file_name: previewFileName,
       pdf_path: previewPath,
