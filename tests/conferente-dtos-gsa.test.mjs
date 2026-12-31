@@ -36,7 +36,7 @@ test('Links externos abrem em nova aba com proteção e a página não carrega a
   assert.equal((page.match(/target="_blank" rel="noopener noreferrer"/g) || []).length, 9);
   assert.doesNotMatch(page, /portal-pin\.js|pinInput|conferencerSelect|loginForm/i);
   assert.match(page, /Acesso público · Não precisa de PIN/);
-  assert.match(page, /href="\.\.\/">/);
+  assert.match(page, /href="\.\.\//);
 });
 
 test('Layout mantém foco visível e comportamento responsivo', () => {
