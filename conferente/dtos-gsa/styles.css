@@ -32,19 +32,7 @@ a{color:inherit}
 .brand div{display:flex;flex-direction:column}
 .brand div span{color:#9a9fa6;font-size:9px;font-weight:800;letter-spacing:.18em}
 .brand strong{margin-top:2px;font:800 17px Montserrat,sans-serif;letter-spacing:-.02em}
-.intro{
-  padding:24px 25px;border:1px solid var(--line);border-radius:19px;background:#fff;
-  box-shadow:0 10px 28px rgba(31,35,40,.035);
-}
-.eyebrow{margin:0 0 6px;color:#c7621a;font-size:9px;font-weight:800;letter-spacing:.14em}
-.intro h1{margin:0;font:800 clamp(20px,4vw,25px) Montserrat,sans-serif;letter-spacing:-.035em}
-.intro>p:not(.eyebrow){margin:8px 0 14px;color:var(--muted);font-size:12px;line-height:1.55}
-.access-note{
-  display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border-radius:999px;
-  background:#eef8f5;color:#487b6d;font-size:10px;font-weight:800;
-}
-.access-note span{font-size:12px}
-.link-group{margin-top:23px}
+.link-group{margin-top:8px}
 .group-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 3px 10px}
 .group-heading h2{margin:0;font:800 13px Montserrat,sans-serif;letter-spacing:.01em}
 .group-heading>span{color:#979da5;font-size:9px;font-weight:800;letter-spacing:.1em}
@@ -83,7 +71,6 @@ a{color:inherit}
   .brand{margin-bottom:16px}
   .brand img{width:44px;height:44px}
   .brand strong{font-size:15px}
-  .intro{padding:20px 18px;border-radius:16px}
   .form-link{min-height:64px;padding:10px 12px;gap:11px}
   .link-copy strong{font-size:11.5px}
 }
