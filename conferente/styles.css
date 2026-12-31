@@ -173,8 +173,7 @@ body{
 .notice strong{color:#4a5057}
 @media(max-width:800px){
   .portal{padding:20px 14px 42px}
-  .hero{align-items:flex-start;flex-direction:column;gap:8px}
-  .hero>p{text-align:left}
+  .hero{align-items:flex-start}
   .modules{grid-template-columns:1fr}
   .module-card p{min-height:0}
 }
