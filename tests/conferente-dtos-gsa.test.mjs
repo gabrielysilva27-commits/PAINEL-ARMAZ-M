@@ -53,12 +53,16 @@ test('Página DTOs/GSA não exibe o cartão introdutório grande', () => {
   
 
 test('Ronda de Qualidade e Abastecimento de Diesel apontam para formulários distintos', () => {
-  const quality = portal.match(/<a class="module-card"[^>]*href="([^"]+)"[^>]*>[\\s\\S]*?<h2>Ronda de Qualidade<\\/h2>/);
-  const diesel = page.match(/<a class="form-link"[^>]*href="([^"]+)"[^>]*>[\\s\\S]*?<strong>DTO - Abastecimento de Diesel<\\/strong>/);
-  assert.ok(quality, 'Cartão da Ronda de Qualidade ausente');
-  assert.ok(diesel, 'Formulário DTO de Diesel ausente');
-  assert.equal(quality[1], 'https://docs.google.com/forms/d/1fK8wYB8DWs6JYXnvSQ4z7ydx5mamvqLlaqrnOYVIkzw/viewform');
-  assert.notEqual(quality[1], diesel[1]);
+  const heading = portal.indexOf('<h2>Ronda de Qualidade</h2>');
+  assert.ok(heading >= 0, 'Cartão da Ronda de Qualidade ausente');
+  const cardStart = portal.lastIndexOf('<a class="module-card"', heading);
+  const cardEnd = portal.indexOf('</a>', heading) + 4;
+  const qualityCard = portal.slice(cardStart, cardEnd);
+  const qualityUrl = 'https://docs.google.com/forms/d/1fK8wYB8DWs6JYXnvSQ4z7ydx5mamvqLlaqrnOYVIkzw/viewform';
+  const dieselId = '1FAIpQLSduRGr9vZZGBnrmX49AiOqh0X8uq3alq3jU1A-i6L496LNFtg';
+  assert.ok(qualityCard.includes(qualityUrl), 'Ronda deve abrir seu formulário original');
+  assert.ok(!qualityCard.includes(dieselId), 'Ronda não pode abrir o DTO de Diesel');
+  assert.ok(page.includes(dieselId), 'O DTO de Diesel deve manter seu próprio destino');
 });
 
 test('Todos os módulos internos do Portal do Conferente apontam para rotas próprias', () => {
