@@ -51,6 +51,22 @@ test('Página DTOs/GSA não exibe o cartão introdutório grande', () => {
   assert.match(page, /href="\.\.\/"/);
 });
   
+
+test('Ronda de Qualidade e Abastecimento de Diesel apontam para formulários distintos', () => {
+  const quality = portal.match(/<a class="module-card"[^>]*href="([^"]+)"[^>]*>[\\s\\S]*?<h2>Ronda de Qualidade<\\/h2>/);
+  const diesel = page.match(/<a class="form-link"[^>]*href="([^"]+)"[^>]*>[\\s\\S]*?<strong>DTO - Abastecimento de Diesel<\\/strong>/);
+  assert.ok(quality, 'Cartão da Ronda de Qualidade ausente');
+  assert.ok(diesel, 'Formulário DTO de Diesel ausente');
+  assert.equal(quality[1], 'https://docs.google.com/forms/d/1fK8wYB8DWs6JYXnvSQ4z7ydx5mamvqLlaqrnOYVIkzw/viewform');
+  assert.notEqual(quality[1], diesel[1]);
+});
+
+test('Todos os módulos internos do Portal do Conferente apontam para rotas próprias', () => {
+  for (const route of ['../conciliacao/', 'placas/', '../blitz/', '../bo/', '../recebimento/', '../temperatura/', 'dtos-gsa/']) {
+    assert.ok(portal.includes('href="' + route + '"'), 'Rota ausente: ' + route);
+  }
+});
+
 const portalCss = fs.readFileSync(new URL('../conferente/styles.css', import.meta.url), 'utf8');
 
 test('Portal do Conferente mantém apenas as descrições e usa cartões compactos', () => {
