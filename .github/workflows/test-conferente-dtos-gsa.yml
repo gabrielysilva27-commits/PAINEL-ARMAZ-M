@@ -1,0 +1,27 @@
+name: Teste do Portal DTOs GSA
+
+on:
+  pull_request:
+    paths:
+      - "conferente/index.html"
+      - "conferente/dtos-gsa/**"
+      - "tests/conferente-dtos-gsa.test.mjs"
+      - ".github/workflows/test-conferente-dtos-gsa.yml"
+  push:
+    branches: [main]
+    paths:
+      - "conferente/index.html"
+      - "conferente/dtos-gsa/**"
+      - "tests/conferente-dtos-gsa.test.mjs"
+      - ".github/workflows/test-conferente-dtos-gsa.yml"
+
+jobs:
+  portal-dtos-gsa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validar módulo DTOs/GSA
+        run: node --test tests/conferente-dtos-gsa.test.mjs
