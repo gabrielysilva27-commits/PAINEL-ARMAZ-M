@@ -44,3 +44,14 @@ test('Layout mantém foco visível e comportamento responsivo', () => {
   assert.match(css, /@media\(max-width:520px\)/);
   assert.match(css, /prefers-reduced-motion/);
 });
+  
+const portalCss = fs.readFileSync(new URL('../conferente/styles.css', import.meta.url), 'utf8');
+
+test('Portal do Conferente mantém apenas as descrições e usa cartões compactos', () => {
+  assert.doesNotMatch(portal, /Selecione uma rotina|class="module-actions"/);
+  assert.match(portal, /Receba os produtos do controle e reconte por palete/);
+  assert.match(portal, /DTOs \/ GSA/);
+  assert.match(portalCss, /padding:14px 15px/);
+  assert.match(portalCss, /width:40px;\s*height:40px/);
+  assert.doesNotMatch(portalCss, /\.module-actions/);
+});
