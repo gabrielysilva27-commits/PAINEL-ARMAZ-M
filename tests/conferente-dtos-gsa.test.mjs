@@ -7,7 +7,7 @@ const page = fs.readFileSync(new URL('../conferente/dtos-gsa/index.html', import
 const css = fs.readFileSync(new URL('../conferente/dtos-gsa/styles.css', import.meta.url), 'utf8');
 
 const forms = [
-  ['DTO - Abastecimento de Diesel', '1FAIpQLSduRGr9vZZGBnrmX49AiOqh0X8Uq3alq3jU1A-i6L496LNFtg'],
+  ['DTO - Abastecimento de Diesel', '1FAIpQLSduRGr9vZZGBnrmX49AiOqh0X8uq3alq3jU1A-i6L496LNFtg'],
   ['DT0 - Abastecimento de GLP', '1FAIpQLSdBLNrWtZ7ynLL4gNX6QOTqiPiwlw--PBWC6SJezzUJi9HdHQ'],
   ['DT0 - Repack', '1FAIpQLSeWPwU5hdq6r_VU_UODBcDSbevPv5pU2Qs3Vlg3jBT-5D508g'],
   ['DTO - Uso de Paleteira', '1FAIpQLSeW3WBEtq4Bgr3PhFxOgOhA2AAB0NcSdqn8BjYv27v7xjDydw'],
