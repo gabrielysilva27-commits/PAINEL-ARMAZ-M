@@ -35,14 +35,20 @@ test('Página pública contém os nove títulos e seus respectivos destinos', ()
 test('Links externos abrem em nova aba com proteção e a página não carrega autenticação', () => {
   assert.equal((page.match(/target="_blank" rel="noopener noreferrer"/g) || []).length, 9);
   assert.doesNotMatch(page, /portal-pin\.js|pinInput|conferencerSelect|loginForm/i);
-  assert.match(page, /Acesso público · Não precisa de PIN/);
-  assert.match(page, /href="\.\.\/">/);
+  assert.match(page, /href="\.\.\//);
 });
 
 test('Layout mantém foco visível e comportamento responsivo', () => {
   assert.match(css, /:focus-visible/);
   assert.match(css, /@media\(max-width:520px\)/);
   assert.match(css, /prefers-reduced-motion/);
+});
+
+test('Página DTOs/GSA não exibe o cartão introdutório grande', () => {
+  assert.doesNotMatch(page, /class="intro"|Qual formulário deseja acessar|Escolha uma opção abaixo|Acesso público · Não precisa de PIN/);
+  assert.doesNotMatch(css, /\.intro\{|\.access-note\{/);
+  assert.match(css, /\.link-group\{margin-top:8px\}/);
+  assert.match(page, /href="\.\.\/"/);
 });
   
 const portalCss = fs.readFileSync(new URL('../conferente/styles.css', import.meta.url), 'utf8');
